@@ -1,0 +1,96 @@
+import time
+import logging
+import schedule
+
+
+# Custom python scripts that are accessible to every module
+from tide.messagebus import Valkey  # Communication with Valkey Pub/Sub Module
+
+# Models are all pydantic models
+from tide.models.core import BaseMessage  # All core pydantic messages
+
+from tide.models.demo import (
+    DemoMessage,
+)  # This demonstrates how to make a custom data object in Pydantic.
+
+# Sets up the logger correctly. Do NOT modify.
+# Use logger in line below this point over print
+from tide.setup import getLogger
+
+logger = getLogger(__name__)  # Get the logger for this module
+
+
+# Main class for running the code
+class DemoApp:
+    def __init__(self, valkey: Valkey) -> None:
+        # Valkey is the pub/sub application
+        self.valkey = valkey
+
+    # Generic String
+    def publish_string(self):
+        logger.debug("Publishing String")
+        self.valkey.publish("test_string", "Hello, World!")
+
+    def parse_string(self, topic: bytes, data: str):
+        logger.info(f"Received data from topic {topic}: {data}")
+
+    # Explain why topic is in bytes, but data is in str
+
+    # Custom Data Message
+    def publish_data(self):
+        logger.debug("Publishing Data")
+        self.valkey.publish(
+            "test_data", DemoMessage(string_field="Test Message", int_field=100)
+        )
+
+    def parse_data(self, topic: bytes, data: BaseMessage):
+        # Topic is Bytes due to Valkey reasons.
+        # Data needs to be the correct type, otherwise the code will have issues.
+        # If multiple types are present, import it as bytes and manually parse it.
+
+        # Despite being a BaseMessage, the DemoMessage information is preserved.
+        # All data messages in pydantic should inherit from BaseMessage
+        print(
+            f"Received data from topic {topic}: {data.model_dump_json(serialize_as_any=True)}"
+        )
+
+        # You can check the type of the message like so:
+        if DemoMessage.is_type_of(data):
+            print(
+                f"Data is a DemoMessage: {data.model_dump_json(serialize_as_any=True)}"
+            )
+
+    def run(self):
+        print("Starting Demo Application...")
+        # Subscribe to the topics
+        self.valkey.subscribe("test_string", self.parse_string)
+        self.valkey.subscribe("test_data", self.parse_data)
+        
+        print("Subscribed to topics: test_string, test_data")
+
+        # Publish a message periodically
+        schedule.every(5).seconds.do(self.publish_string)
+        schedule.every(5).seconds.do(self.publish_data)
+        
+        print("Scheduled tasks to publish messages every 5 seconds.")
+    
+        print(f"Number of subscribers for test_string {self.valkey.topic("test_string").check_num_subscribers()}")
+
+        while True:
+            # Run anything scheduled
+            schedule.run_pending()
+            
+
+
+            # Update valkey
+            self.valkey.execute()
+
+
+            time.sleep(0.1)
+
+
+if __name__ == "__main__":
+    vk = Valkey("valkey")
+    demo = DemoApp(vk)
+
+    demo.run()
