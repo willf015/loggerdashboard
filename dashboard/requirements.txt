@@ -1,3 +1,0 @@
-paho-mqtt
-meshtastic==2.6.3 
-#gzip

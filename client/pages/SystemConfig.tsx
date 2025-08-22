@@ -8,6 +8,7 @@ import { TideConfigForm } from '@/components/system-config/TideConfigForm';
 import { LoggingConfigForm } from '@/components/system-config/LoggingConfigForm';
 import { useSystemConfig } from '@/hooks/useSystemConfig';
 import { Link } from 'react-router-dom';
+import { useDarkModeContext } from '@/contexts/DarkModeContext';
 
 export default function SystemConfig() {
   const {
@@ -22,6 +23,7 @@ export default function SystemConfig() {
 
   const [activeTab, setActiveTab] = useState('tide');
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'success' | 'error'>('idle');
+  const { isDarkMode } = useDarkModeContext();
 
   const handleSave = async (type: 'tide' | 'logging', data: any) => {
     setSaveStatus('saving');
@@ -41,17 +43,17 @@ export default function SystemConfig() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
+      <div className="flex items-center justify-center min-h-screen bg-slate-50 dark:bg-slate-900">
         <div className="flex items-center space-x-2">
           <Loader2 className="h-6 w-6 animate-spin" />
-          <span>Loading system configuration...</span>
+          <span className="text-slate-900 dark:text-slate-100">Loading system configuration...</span>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="container mx-auto py-8 space-y-6">
+    <div className="container mx-auto py-8 space-y-6 bg-slate-50 dark:bg-slate-900 min-h-screen">
       <div className="flex items-center justify-between">
         <div className="flex items-center space-x-2">
           <Settings className="h-8 w-8" />

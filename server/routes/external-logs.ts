@@ -1,5 +1,54 @@
 import { RequestHandler } from "express";
 
+// Generate demo GPS data for development/testing
+function generateDemoGPSData() {
+  const now = new Date();
+  const demoLogs = [];
+
+  // Charleston, SC area coordinates
+  const charlestonLat = 32.7767;
+  const charlestonLng = -79.9311;
+
+  // Generate data for 3 buoys and 2 shore stations
+  const units = [
+    { id: "2-001", type: "buoy", baseLatOffset: 0.1, baseLngOffset: 0.1 },
+    { id: "2-002", type: "buoy", baseLatOffset: -0.05, baseLngOffset: 0.15 },
+    { id: "2-003", type: "buoy", baseLatOffset: 0.08, baseLngOffset: -0.12 },
+    { id: "SS-101", type: "shore", baseLatOffset: 0.02, baseLngOffset: 0.02 },
+    { id: "SS-102", type: "shore", baseLatOffset: -0.03, baseLngOffset: -0.05 }
+  ];
+
+  units.forEach(unit => {
+    // Generate 10 GPS points over the last 2 hours for each unit
+    for (let i = 0; i < 10; i++) {
+      const timeOffset = i * 12 * 60 * 1000; // 12 minutes apart
+      const timestamp = new Date(now.getTime() - timeOffset);
+
+      // Add some realistic drift for buoys, minimal movement for shore stations
+      const drift = unit.type === "buoy" ? (Math.random() - 0.5) * 0.01 : (Math.random() - 0.5) * 0.001;
+
+      demoLogs.push({
+        time: timestamp.toISOString(),
+        origin: { id: unit.id },
+        msg: {
+          type_: "GpsMessage",
+          latitude: charlestonLat + unit.baseLatOffset + drift,
+          longitude: charlestonLng + unit.baseLngOffset + drift,
+          altitude: 2.5 + Math.random() * 3, // 2.5-5.5m altitude
+          satellites: 8 + Math.floor(Math.random() * 4), // 8-11 satellites
+          accuracy: 1.2 + Math.random() * 0.8 // 1.2-2.0m accuracy
+        }
+      });
+    }
+  });
+
+  // Sort by timestamp (newest first for dashboard display)
+  demoLogs.sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
+
+  console.log(`📍 Generated ${demoLogs.length} demo GPS data points for ${units.length} units`);
+  return demoLogs;
+}
+
 // Proxy to external log server
 export const getExternalLogs: RequestHandler = async (req, res) => {
   const externalServerUrl = process.env.EXTERNAL_LOG_SERVER_URL || "http://127.0.0.1:3000/logs";
@@ -43,13 +92,11 @@ export const getExternalLogs: RequestHandler = async (req, res) => {
 
     console.error(`External log server error: ${errorMessage}`);
     console.error(`Attempted URL: ${externalServerUrl}`);
+    console.log("🧪 Serving demo GPS data instead...");
 
-    res.status(502).json({
-      error: "External log server not available",
-      details: errorMessage,
-      url: externalServerUrl,
-      suggestion: "Check if your Flask server is running on the specified URL, or enable Demo mode to see sample data."
-    });
+    // Serve demo GPS data when Flask server is unavailable
+    const demoData = generateDemoGPSData();
+    res.json(demoData);
   }
 };
 

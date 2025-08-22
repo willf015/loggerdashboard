@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Improved Flask server for real-time log monitoring dashboard.
-Optimized for live monitoring with memory-based storage and proper timezone handling.
+Clean Flask server for receiving and serving log data.
+Optimized for automatic log pushing from Node.js server.
 """
 
 from flask import Flask, request, jsonify
@@ -9,15 +9,20 @@ from flask_cors import CORS
 from datetime import datetime, timezone
 from collections import deque
 import json
-import time
+import os
 
 app = Flask(__name__)
 CORS(app)  # Enable CORS for frontend connection
 
-# In-memory storage for recent logs (last 100 messages)
-recent_logs = deque(maxlen=100)  # Automatically removes old messages
+# Configuration
+MAX_MESSAGES = int(os.getenv('MAX_MESSAGES', '2000'))  # Increased from 200 to 2000
+FLASK_HOST = os.getenv('FLASK_HOST', '0.0.0.0')
+FLASK_PORT = int(os.getenv('FLASK_PORT', '3000'))
 
-# Statistics
+# In-memory storage for recent logs
+recent_logs = deque(maxlen=MAX_MESSAGES)
+
+# Server statistics
 server_stats = {
     "started_at": datetime.now(timezone.utc).isoformat(),
     "total_messages_received": 0,
@@ -27,24 +32,31 @@ server_stats = {
 @app.route('/logs', methods=['POST'])
 def receive_logs():
     """
-    Receive log data via POST and store in memory for real-time access
+    Receive log data via POST from Node.js server
     """
     try:
         data = request.get_json(force=True)
         
-        # Add server receipt timestamp in UTC
+        # Add server receipt timestamp
         data['server_received_at'] = datetime.now(timezone.utc).isoformat()
         
-        # Store in memory (deque automatically handles size limit)
+        # Store in memory buffer
         recent_logs.append(data)
         
         # Update statistics
         server_stats["total_messages_received"] += 1
         server_stats["last_message_time"] = data['server_received_at']
         
-        print(f"✅ Received message from {data.get('origin', {}).get('id', 'unknown')}: {data.get('msg', {}).get('type_', 'unknown')}")
+        origin_id = data.get('origin', {}).get('id', 'unknown')
+        msg_type = data.get('msg', {}).get('type_', 'unknown')
         
-        return jsonify({"status": "ok", "message_count": len(recent_logs)}), 200
+        print(f"✅ Received {msg_type} from {origin_id} (buffer: {len(recent_logs)}/{MAX_MESSAGES})")
+        
+        return jsonify({
+            "status": "ok", 
+            "message_count": len(recent_logs),
+            "buffer_capacity": MAX_MESSAGES
+        }), 200
         
     except Exception as e:
         print(f"❌ Error processing message: {e}")
@@ -53,14 +65,14 @@ def receive_logs():
 @app.route('/logs', methods=['GET'])
 def get_logs():
     """
-    Return recent logs as a list, newest first (for dashboard consumption)
+    Return recent logs for frontend consumption (newest first)
     """
     try:
-        # Convert deque to list and reverse for newest-first ordering
-        logs_list = list(recent_logs)
-        logs_list.reverse()  # Newest first
+        # Convert deque to list, newest first
+        logs_list = list(reversed(recent_logs))
         
-        print(f"📤 Serving {len(logs_list)} recent log entries")
+        print(f"📤 Serving {len(logs_list)} log entries to frontend")
+        
         return jsonify(logs_list), 200
         
     except Exception as e:
@@ -70,15 +82,18 @@ def get_logs():
 @app.route('/logs/clear', methods=['POST'])
 def clear_logs():
     """
-    Clear all stored logs (useful for dashboard "Clear Data" feature)
+    Clear all stored logs
     """
     try:
         old_count = len(recent_logs)
         recent_logs.clear()
+        
+        # Reset statistics
         server_stats["total_messages_received"] = 0
         server_stats["last_message_time"] = None
         
         print(f"🧹 Cleared {old_count} log entries")
+        
         return jsonify({
             "status": "ok", 
             "message": f"Cleared {old_count} log entries",
@@ -92,56 +107,70 @@ def clear_logs():
 @app.route('/stats', methods=['GET'])
 def get_stats():
     """
-    Return server statistics and health info
+    Return server statistics
     """
     current_stats = {
         **server_stats,
         "current_message_count": len(recent_logs),
+        "max_message_capacity": MAX_MESSAGES,
         "server_time_utc": datetime.now(timezone.utc).isoformat(),
-        "max_messages": recent_logs.maxlen
+        "buffer_usage_percent": round((len(recent_logs) / MAX_MESSAGES) * 100, 1)
     }
     return jsonify(current_stats), 200
 
 @app.route('/health', methods=['GET'])
 def health_check():
     """
-    Health check endpoint for monitoring
+    Health check endpoint
     """
+    uptime_seconds = (
+        datetime.now(timezone.utc) - 
+        datetime.fromisoformat(server_stats["started_at"].replace('Z', '+00:00'))
+    ).total_seconds()
+    
     return jsonify({
         "status": "healthy",
         "server_time_utc": datetime.now(timezone.utc).isoformat(),
         "message_count": len(recent_logs),
-        "uptime_seconds": (datetime.now(timezone.utc) - datetime.fromisoformat(server_stats["started_at"].replace('Z', '+00:00'))).total_seconds()
+        "uptime_seconds": uptime_seconds,
+        "version": "3.0-simplified"
     }), 200
 
 if __name__ == '__main__':
-    print("🚀 Starting Improved Flask Log Server...")
-    print("📊 Optimized for real-time dashboard monitoring")
-    print("🌐 Endpoints:")
-    print("   POST /logs        - Receive log messages")
-    print("   GET  /logs        - Get recent messages (newest first)")
+    print("🚀 Starting Clean Flask Log Server...")
+    print(f"📊 Configuration:")
+    print(f"   Host: {FLASK_HOST}:{FLASK_PORT}")
+    print(f"   Max messages: {MAX_MESSAGES}")
+    print(f"   Memory buffer capacity: {MAX_MESSAGES} messages")
+    print()
+    print("🌐 API Endpoints:")
+    print("   POST /logs        - Receive log messages from Node.js server")
+    print("   GET  /logs        - Get recent messages for frontend")
     print("   POST /logs/clear  - Clear all stored messages")
     print("   GET  /stats       - Server statistics")
     print("   GET  /health      - Health check")
-    print(f"💾 Memory buffer: {recent_logs.maxlen} messages max")
-    print("🕐 All timestamps handled in UTC")
     print()
     
-    # Add some startup messages for testing
-    print("🧪 Adding sample startup message...")
-    sample_message = {
-        "origin": {"id": "SERVER-START", "role": "system"},
+    # Add startup message
+    startup_message = {
+        "origin": {"id": "FLASK-SERVER", "role": "system"},
         "dest": None,
         "time": datetime.now(timezone.utc).isoformat(),
         "msg": {
             "type_": "SystemMessage",
             "message": "Flask server started successfully",
-            "version": "2.0"
+            "version": "3.0-simplified"
         },
         "server_received_at": datetime.now(timezone.utc).isoformat()
     }
-    recent_logs.append(sample_message)
+    recent_logs.append(startup_message)
     server_stats["total_messages_received"] = 1
-    server_stats["last_message_time"] = sample_message['server_received_at']
+    server_stats["last_message_time"] = startup_message['server_received_at']
     
-    app.run(host='0.0.0.0', port=3000, debug=True)
+    print("✅ Server ready to receive logs from Node.js backend")
+    
+    app.run(
+        host=FLASK_HOST, 
+        port=FLASK_PORT, 
+        debug=os.getenv('FLASK_DEBUG', 'False').lower() == 'true'
+    )
