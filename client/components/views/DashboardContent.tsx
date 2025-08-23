@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertCircle, Battery, RefreshCw, MapPinOff, MapPin, Shield } from 'lucide-react';
+import { AlertCircle, Battery, RefreshCw, MapPinOff, MapPin, Shield, Radar } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DashboardConfig, getUnitGroup, interpolateColor, calculateBatteryPercentage } from '@/types/dashboard-config';
 import { getUnitNickname, isUnitOutsideGeofence, getUnitGeofence, getUnitIcon } from '@/components/unit/UnitSystemSettings';
@@ -94,6 +94,29 @@ const getLatestGPS = (unitId: string, logs: any[]): { latitude: number; longitud
   }
 
   return { latitude: lat, longitude: lng };
+};
+
+// Get latest sensor data for a unit from logs
+const getLatestSensorData = (unitId: string, logs: any[]): { detectionCount: number; pingCount: number; lineVoltage: number } | null => {
+  const unitSensorMessages = logs
+    .filter(log =>
+      log.origin?.id === unitId &&
+      log.msg?.type_ === 'RxLiveStatusMessage' &&
+      log.msg?.detection_count !== undefined
+    )
+    .sort((a, b) => new Date(b.server_received_at || b.time).getTime() - new Date(a.server_received_at || a.time).getTime());
+
+  if (unitSensorMessages.length === 0) {
+    return null;
+  }
+
+  const latestSensor = unitSensorMessages[0].msg;
+
+  return {
+    detectionCount: parseInt(latestSensor.detection_count || '0'),
+    pingCount: parseInt(latestSensor.ping_count || '0'),
+    lineVoltage: parseFloat(latestSensor.line_voltage || '0')
+  };
 };
 
 // Format GPS coordinates for display
@@ -237,6 +260,9 @@ function UnitSection({ group, units, currentTime, dashboardConfig, logs, isCompr
               // Get GPS coordinates
               const gpsCoordinates = getLatestGPS(unit.id, logs);
 
+              // Get sensor data
+              const sensorData = getLatestSensorData(unit.id, logs);
+
               // Get custom icon for unit
               const customIcon = getUnitIcon(unit.id);
 
@@ -264,7 +290,7 @@ function UnitSection({ group, units, currentTime, dashboardConfig, logs, isCompr
                     key={unit.id}
                     onClick={() => onUnitClick?.(unit.id)}
                     className="relative group cursor-pointer hover:scale-105 transition-transform duration-200"
-                    title={`${unit.id}${nickname ? ` (${nickname})` : ''} - ${timeSince} - GPS: ${formatGPSCoordinates(gpsCoordinates)} - ${batteryPercentage ? `${Math.round(batteryPercentage)}%` : 'No battery data'}`}
+                    title={`${unit.id}${nickname ? ` (${nickname})` : ''} - ${timeSince} - GPS: ${formatGPSCoordinates(gpsCoordinates)} - ${batteryPercentage ? `${Math.round(batteryPercentage)}%` : 'No battery data'}${sensorData ? ` - ${sensorData.detectionCount} detections` : ''}`}
                   >
                     <div
                       className="relative overflow-hidden rounded-lg shadow-sm hover:shadow-md border-2 transition-all duration-200 h-[80px] flex flex-col"
@@ -315,9 +341,18 @@ function UnitSection({ group, units, currentTime, dashboardConfig, logs, isCompr
                           />
                         </div>
 
-                        {/* GPS Coordinates */}
-                        <div className="flex items-center justify-center mb-1">
-                          <span className="text-xs text-slate-600 dark:text-slate-300 font-mono truncate">
+                        {/* Combined GPS Status and Coordinates */}
+                        <div className="flex items-center justify-center mb-1 space-x-1">
+                          {gpsStatus === 'good' ? (
+                            <MapPin className="w-2.5 h-2.5 text-blue-600 dark:text-blue-400 flex-shrink-0" />
+                          ) : (
+                            <MapPinOff className="w-2.5 h-2.5 text-red-600 dark:text-red-400 flex-shrink-0" />
+                          )}
+                          <span className={`text-xs font-mono truncate ${
+                            gpsStatus === 'good'
+                              ? 'text-slate-600 dark:text-slate-300'
+                              : 'text-red-600 dark:text-red-400'
+                          }`}>
                             {formatGPSCoordinates(gpsCoordinates)}
                           </span>
                         </div>
@@ -338,10 +373,17 @@ function UnitSection({ group, units, currentTime, dashboardConfig, logs, isCompr
                               </div>
                             )}
 
-                            {/* Alert indicators */}
-                            {gpsStatus === 'no-signal' && (
-                              <div className="w-2 h-2 rounded-full bg-red-500 flex-shrink-0" title="No GPS Signal" />
+                            {/* Sensor indicator */}
+                            {sensorData && sensorData.detectionCount > 0 && (
+                              <div className="flex items-center space-x-0.5 flex-shrink-0">
+                                <Radar className="w-2.5 h-2.5 text-purple-600 dark:text-purple-400" />
+                                <span className="text-xs font-medium text-purple-600 dark:text-purple-400">
+                                  {sensorData.detectionCount}
+                                </span>
+                              </div>
                             )}
+
+                            {/* Geofence alert indicator */}
                             {geofenceStatus === 'outside' && (
                               <div className="w-2 h-2 rounded-full bg-orange-500 flex-shrink-0" title="Outside Geofence" />
                             )}
@@ -479,41 +521,60 @@ function UnitSection({ group, units, currentTime, dashboardConfig, logs, isCompr
                           )}
                         </div>
 
-                        {/* Alerts Row - Fixed height slot */}
+                        {/* Combined GPS Status and Coordinates - Fixed height slot */}
                         <div className="h-8">
-                          {(gpsStatus === 'no-signal' || geofenceStatus === 'outside') ? (
-                            <div className="flex items-center space-x-2 h-full">
-                              {gpsStatus === 'no-signal' && (
-                                <div className="flex items-center space-x-1 px-2 py-1 rounded-full bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300">
-                                  <MapPinOff className="w-3 h-3" />
-                                  <span className="text-xs font-medium">No GPS</span>
-                                </div>
+                          <div className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-700/50 h-full">
+                            <div className="flex items-center space-x-2">
+                              {gpsStatus === 'good' ? (
+                                <MapPin className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                              ) : (
+                                <MapPinOff className="w-4 h-4 text-red-600 dark:text-red-400" />
                               )}
-                              {geofenceStatus === 'outside' && (
-                                <div className="flex items-center space-x-1 px-2 py-1 rounded-full bg-orange-100 dark:bg-orange-900/30 text-orange-700 dark:text-orange-300">
-                                  <Shield className="w-3 h-3" />
-                                  <span className="text-xs font-medium">Outside</span>
-                                </div>
-                              )}
+                              <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                                GPS
+                              </span>
+                            </div>
+                            <span className={`text-xs font-mono ${
+                              gpsStatus === 'good'
+                                ? 'text-slate-700 dark:text-slate-300'
+                                : 'text-red-600 dark:text-red-400'
+                            }`}>
+                              {formatGPSCoordinates(gpsCoordinates)}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Sensor Data Row - Fixed height slot */}
+                        <div className="h-8">
+                          {sensorData ? (
+                            <div className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-700/50 h-full">
+                              <div className="flex items-center space-x-2">
+                                <Radar className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+                                <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                                  Sensor
+                                </span>
+                              </div>
+                              <span className="text-xs font-mono text-slate-700 dark:text-slate-300">
+                                {sensorData.detectionCount} detections
+                              </span>
                             </div>
                           ) : (
                             <div className="h-full" /> // Empty placeholder to maintain consistent spacing
                           )}
                         </div>
 
-                        {/* GPS Coordinates - Fixed height slot */}
+                        {/* Geofence Alert Row - Fixed height slot */}
                         <div className="h-8">
-                          <div className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-700/50 h-full">
-                            <div className="flex items-center space-x-2">
-                              <MapPin className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                              <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                                GPS
-                              </span>
+                          {geofenceStatus === 'outside' ? (
+                            <div className="flex items-center space-x-2 h-full">
+                              <div className="flex items-center space-x-1 px-2 py-1 rounded-full bg-orange-100 dark:bg-orange-900/30 text-orange-700 dark:text-orange-300">
+                                <Shield className="w-3 h-3" />
+                                <span className="text-xs font-medium">Outside Geofence</span>
+                              </div>
                             </div>
-                            <span className="text-xs font-mono text-slate-700 dark:text-slate-300">
-                              {formatGPSCoordinates(gpsCoordinates)}
-                            </span>
-                          </div>
+                          ) : (
+                            <div className="h-full" /> // Empty placeholder to maintain consistent spacing
+                          )}
                         </div>
 
                         {/* Spacer to push last contact to bottom */}

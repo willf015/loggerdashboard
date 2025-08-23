@@ -7,7 +7,7 @@ import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { 
+import {
   Settings as SettingsIcon,
   ArrowLeft,
   Moon,
@@ -18,7 +18,11 @@ import {
   Minus,
   Eye,
   EyeOff,
-  Battery
+  Battery,
+  MessageSquare,
+  Copy,
+  Check,
+  RefreshCw
 } from 'lucide-react';
 import { useDarkModeContext } from '@/contexts/DarkModeContext';
 import { DashboardConfig, DEFAULT_DASHBOARD_CONFIG, UnitGroupConfig } from '@/types/dashboard-config';
@@ -56,6 +60,9 @@ export default function Settings() {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('general');
   const [dashboardConfig, setDashboardConfig] = useState<DashboardConfig>(DEFAULT_DASHBOARD_CONFIG);
+  const [logs, setLogs] = useState<any[]>([]);
+  const [loadingLogs, setLoadingLogs] = useState(false);
+  const [copiedItem, setCopiedItem] = useState<string | null>(null);
 
   // Helper function to migrate old color configurations to hex
   const migrateColorConfig = (config: DashboardConfig): DashboardConfig => {
@@ -148,6 +155,40 @@ export default function Settings() {
     updateConfig({ unitGroups: updatedGroups });
   };
 
+  // Fetch logs for Messages tab
+  const fetchLogs = async () => {
+    setLoadingLogs(true);
+    try {
+      const response = await fetch("/api/external-logs");
+      if (response.ok) {
+        const data = await response.json();
+        setLogs(Array.isArray(data) ? data : []);
+      }
+    } catch (error) {
+      console.error('Failed to fetch logs:', error);
+    } finally {
+      setLoadingLogs(false);
+    }
+  };
+
+  // Copy to clipboard functionality
+  const copyToClipboard = async (text: string, itemId: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedItem(itemId);
+      setTimeout(() => setCopiedItem(null), 2000);
+    } catch (error) {
+      console.error('Failed to copy to clipboard:', error);
+    }
+  };
+
+  // Fetch logs when Messages tab becomes active
+  useEffect(() => {
+    if (activeTab === 'messages' && logs.length === 0) {
+      fetchLogs();
+    }
+  }, [activeTab]);
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 dark:from-slate-900 dark:to-slate-800">
       {/* Header */}
@@ -169,7 +210,7 @@ export default function Settings() {
       {/* Main Content */}
       <div className="max-w-5xl mx-auto px-4 py-4">
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-3">
-          <TabsList className="grid w-auto grid-cols-3 h-8">
+          <TabsList className="grid w-auto grid-cols-4 h-8">
             <TabsTrigger value="general" className="text-xs px-3">
               <SettingsIcon className="w-3 h-3 mr-1" />
               General
@@ -181,6 +222,10 @@ export default function Settings() {
             <TabsTrigger value="battery" className="text-xs px-3">
               <Battery className="w-3 h-3 mr-1" />
               Battery
+            </TabsTrigger>
+            <TabsTrigger value="messages" className="text-xs px-3">
+              <MessageSquare className="w-3 h-3 mr-1" />
+              Messages
             </TabsTrigger>
           </TabsList>
 
@@ -707,6 +752,157 @@ export default function Settings() {
                 )}
               </CardContent>
             </Card>
+          </TabsContent>
+
+          {/* Messages Tab */}
+          <TabsContent value="messages" className="space-y-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-semibold">Message Structures</h3>
+                <p className="text-sm text-muted-foreground">
+                  View raw message structures to understand data format and select fields for visualization
+                </p>
+              </div>
+              <Button onClick={fetchLogs} disabled={loadingLogs} size="sm">
+                {loadingLogs ? (
+                  <>
+                    <RefreshCw className="w-3 h-3 mr-1 animate-spin" />
+                    Loading...
+                  </>
+                ) : (
+                  <>
+                    <RefreshCw className="w-3 h-3 mr-1" />
+                    Refresh
+                  </>
+                )}
+              </Button>
+            </div>
+
+            {loadingLogs ? (
+              <div className="text-center py-8">
+                <RefreshCw className="w-8 h-8 animate-spin mx-auto mb-2 text-blue-500" />
+                <p className="text-sm text-muted-foreground">Loading messages...</p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {/* Group messages by type */}
+                {Object.entries(
+                  logs.reduce((acc, log) => {
+                    const messageType = log.msg?.type_ || 'Unknown';
+                    if (!acc[messageType]) {
+                      acc[messageType] = [];
+                    }
+                    acc[messageType].push(log);
+                    return acc;
+                  }, {} as Record<string, any[]>)
+                ).map(([messageType, messagesOfType]) => (
+                  <Card key={messageType}>
+                    <CardHeader>
+                      <CardTitle className="flex items-center justify-between">
+                        <div className="flex items-center space-x-2">
+                          <MessageSquare className="w-5 h-5" />
+                          <span>{messageType}</span>
+                          <Badge variant="secondary">{messagesOfType.length} messages</Badge>
+                        </div>
+                      </CardTitle>
+                      <CardDescription>
+                        {messageType === 'GpsMessage' && 'GPS location and positioning data'}
+                        {messageType === 'VoltageMessage' && 'Battery and power system readings'}
+                        {messageType === 'RxLiveStatusMessage' && 'Sensor detection and status data'}
+                        {messageType === 'SystemMessage' && 'System status and operational messages'}
+                        {!['GpsMessage', 'VoltageMessage', 'RxLiveStatusMessage', 'SystemMessage'].includes(messageType) &&
+                          'Custom or unknown message type'}
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="space-y-3">
+                        {/* Show latest example */}
+                        {messagesOfType.length > 0 && (
+                          <div>
+                            <div className="flex items-center justify-between mb-2">
+                              <h4 className="text-sm font-medium">Latest Example:</h4>
+                              <Button
+                                onClick={() => copyToClipboard(
+                                  JSON.stringify(messagesOfType[0], null, 2),
+                                  `${messageType}-latest`
+                                )}
+                                variant="outline"
+                                size="sm"
+                                className="text-xs"
+                              >
+                                {copiedItem === `${messageType}-latest` ? (
+                                  <Check className="w-3 h-3 mr-1" />
+                                ) : (
+                                  <Copy className="w-3 h-3 mr-1" />
+                                )}
+                                Copy JSON
+                              </Button>
+                            </div>
+                            <div className="bg-slate-50 dark:bg-slate-800 rounded-lg p-3">
+                              <pre className="text-xs overflow-x-auto whitespace-pre-wrap">
+                                {JSON.stringify(messagesOfType[0], null, 2)}
+                              </pre>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Show message structure summary */}
+                        {messagesOfType.length > 0 && messagesOfType[0].msg && (
+                          <div>
+                            <h4 className="text-sm font-medium mb-2">Available Fields:</h4>
+                            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2">
+                              {Object.entries(messagesOfType[0].msg).map(([field, value]) => (
+                                <div key={field} className="bg-blue-50 dark:bg-blue-900/20 rounded px-2 py-1">
+                                  <div className="text-xs font-medium text-blue-800 dark:text-blue-200">
+                                    {field}
+                                  </div>
+                                  <div className="text-xs text-blue-600 dark:text-blue-300">
+                                    {typeof value} {field.includes('count') && '(count)'}
+                                    {field.includes('voltage') && '(V)'}
+                                    {(field.includes('latitude') || field.includes('longitude')) && '(°)'}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Show units that send this message type */}
+                        <div>
+                          <h4 className="text-sm font-medium mb-2">Units sending this message:</h4>
+                          <div className="flex flex-wrap gap-1">
+                            {[...new Set(messagesOfType.map(msg => msg.origin?.id).filter(Boolean))]
+                              .sort()
+                              .map(unitId => (
+                                <Badge key={unitId} variant="outline" className="text-xs">
+                                  {unitId}
+                                </Badge>
+                              ))}
+                          </div>
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
+
+                {logs.length === 0 && (
+                  <Card>
+                    <CardContent className="text-center py-8">
+                      <MessageSquare className="w-12 h-12 mx-auto mb-4 text-slate-400" />
+                      <h3 className="text-lg font-medium mb-2">No Messages Found</h3>
+                      <p className="text-sm text-muted-foreground mb-4">
+                        No log messages are currently available. This could mean:
+                      </p>
+                      <ul className="text-sm text-muted-foreground text-left space-y-1 max-w-md mx-auto">
+                        <li>• The external log server is not running</li>
+                        <li>• No units have sent messages recently</li>
+                        <li>• There may be a connection issue</li>
+                      </ul>
+                    </CardContent>
+                  </Card>
+                )}
+              </div>
+            )}
           </TabsContent>
         </Tabs>
       </div>

@@ -97,6 +97,30 @@ export const getExternalLogs: RequestHandler = async (req, res) => {
         }
       },
       {
+        "time": new Date(now.getTime() - 45000).toISOString(),
+        "server_received_at": new Date(now.getTime() - 44000).toISOString(),
+        "origin": {"id": "3-06"},
+        "dest": null,
+        "msg": {
+          "type_": "RxLiveStatusMessage",
+          "detection_count": "12",
+          "ping_count": "3",
+          "line_voltage": "12.34"
+        }
+      },
+      {
+        "time": new Date(now.getTime() - 150000).toISOString(),
+        "server_received_at": new Date(now.getTime() - 149000).toISOString(),
+        "origin": {"id": "3-06"},
+        "dest": null,
+        "msg": {
+          "type_": "RxLiveStatusMessage",
+          "detection_count": "8",
+          "ping_count": "2",
+          "line_voltage": "12.28"
+        }
+      },
+      {
         "time": now.toISOString(),
         "server_received_at": new Date(now.getTime() + 1000).toISOString(),
         "origin": {"id": "SYSTEM", "role": "system"},
