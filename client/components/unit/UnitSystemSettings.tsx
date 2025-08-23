@@ -1,0 +1,977 @@
+import React, { useState, useEffect } from 'react';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Separator } from '@/components/ui/separator';
+import { Save, MapPin, Network, Settings, AlertTriangle, CheckCircle, Shield, Image, Upload, X } from 'lucide-react';
+
+interface UnitGPSOverride {
+  unitId: string;
+  enabled: boolean;
+  latitude: number;
+  longitude: number;
+  description?: string;
+  lastUpdated: string;
+}
+
+interface UnitIPConfig {
+  unitId: string;
+  ipAddress: string;
+  port: string;
+  description?: string;
+  lastUpdated: string;
+}
+
+export interface UnitNickname {
+  unitId: string;
+  nickname: string;
+  lastUpdated: string;
+}
+
+export interface UnitGeofence {
+  unitId: string;
+  enabled: boolean;
+  centerLatitude: number;
+  centerLongitude: number;
+  radiusYards: number;
+  description?: string;
+  lastUpdated: string;
+}
+
+export interface UnitIcon {
+  unitId: string;
+  iconDataUrl: string;
+  fileName: string;
+  lastUpdated: string;
+}
+
+interface UnitSystemSettingsProps {
+  unitId: string;
+  currentGPS?: {
+    latitude: number;
+    longitude: number;
+    lastUpdate: string;
+  };
+  logs?: any[]; // Array of log entries to get last GPS position
+  onGPSOverrideChange?: (override: UnitGPSOverride | null) => void;
+  onIPConfigChange?: (ipConfig: UnitIPConfig | null) => void;
+  onNavigateToSystemConfig?: () => void;
+}
+
+export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrideChange, onIPConfigChange, onNavigateToSystemConfig }: UnitSystemSettingsProps) {
+  const [gpsOverride, setGpsOverride] = useState<UnitGPSOverride | null>(null);
+  const [latitude, setLatitude] = useState('');
+  const [longitude, setLongitude] = useState('');
+  const [enabled, setEnabled] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'success' | 'error'>('idle');
+  
+  // IP Configuration state
+  const [ipConfig, setIpConfig] = useState<UnitIPConfig | null>(null);
+  const [ipAddress, setIpAddress] = useState('');
+  const [port, setPort] = useState('8000');
+  const [ipSaving, setIpSaving] = useState(false);
+  const [ipSaveStatus, setIpSaveStatus] = useState<'idle' | 'success' | 'error'>('idle');
+  
+  // System Configuration state
+  const [systemConfigError, setSystemConfigError] = useState<string | null>(null);
+
+  // Nickname state
+  const [nickname, setNickname] = useState('');
+  const [nicknameSaving, setNicknameSaving] = useState(false);
+  const [nicknameSaveStatus, setNicknameSaveStatus] = useState<'idle' | 'success' | 'error'>('idle');
+
+  // Geofence state
+  const [geofence, setGeofence] = useState<UnitGeofence | null>(null);
+  const [geofenceEnabled, setGeofenceEnabled] = useState(false);
+  const [centerLatitude, setCenterLatitude] = useState('');
+  const [centerLongitude, setCenterLongitude] = useState('');
+  const [radiusYards, setRadiusYards] = useState('100');
+  const [geofenceSaving, setGeofenceSaving] = useState(false);
+  const [geofenceSaveStatus, setGeofenceSaveStatus] = useState<'idle' | 'success' | 'error'>('idle');
+
+  // Icon state
+  const [unitIcon, setUnitIcon] = useState<UnitIcon | null>(null);
+  const [iconPreview, setIconPreview] = useState<string | null>(null);
+  const [iconSaving, setIconSaving] = useState(false);
+  const [iconSaveStatus, setIconSaveStatus] = useState<'idle' | 'success' | 'error'>('idle');
+
+  // Load existing settings
+  useEffect(() => {
+    const loadSettings = () => {
+      try {
+        // Load GPS overrides
+        const savedOverrides = localStorage.getItem('unitGPSOverrides');
+        if (savedOverrides) {
+          const overrides: UnitGPSOverride[] = JSON.parse(savedOverrides);
+          const unitOverride = overrides.find(override => override.unitId === unitId);
+          
+          if (unitOverride) {
+            setGpsOverride(unitOverride);
+            setLatitude(unitOverride.latitude.toString());
+            setLongitude(unitOverride.longitude.toString());
+            setEnabled(unitOverride.enabled);
+          }
+        }
+
+        // Load IP configurations
+        const savedIPConfigs = localStorage.getItem('unitIPConfigs');
+        if (savedIPConfigs) {
+          const ipConfigs: UnitIPConfig[] = JSON.parse(savedIPConfigs);
+          const unitIPConfig = ipConfigs.find(config => config.unitId === unitId);
+
+          if (unitIPConfig) {
+            setIpConfig(unitIPConfig);
+            setIpAddress(unitIPConfig.ipAddress);
+            setPort(unitIPConfig.port);
+          }
+        }
+
+        // Load unit nicknames
+        const savedNicknames = localStorage.getItem('unitNicknames');
+        if (savedNicknames) {
+          const nicknames: UnitNickname[] = JSON.parse(savedNicknames);
+          const unitNickname = nicknames.find(nick => nick.unitId === unitId);
+
+          if (unitNickname) {
+            setNickname(unitNickname.nickname);
+          }
+        }
+
+        // Load geofences
+        const savedGeofences = localStorage.getItem('unitGeofences');
+        if (savedGeofences) {
+          const geofences: UnitGeofence[] = JSON.parse(savedGeofences);
+          const unitGeofence = geofences.find(fence => fence.unitId === unitId);
+
+          if (unitGeofence) {
+            setGeofence(unitGeofence);
+            setGeofenceEnabled(unitGeofence.enabled);
+            setCenterLatitude(unitGeofence.centerLatitude.toString());
+            setCenterLongitude(unitGeofence.centerLongitude.toString());
+            setRadiusYards(unitGeofence.radiusYards.toString());
+          }
+        }
+
+        // Load unit icons
+        const savedIcons = localStorage.getItem('unitIcons');
+        if (savedIcons) {
+          const icons: UnitIcon[] = JSON.parse(savedIcons);
+          const unitIconData = icons.find(icon => icon.unitId === unitId);
+
+          if (unitIconData) {
+            setUnitIcon(unitIconData);
+            setIconPreview(unitIconData.iconDataUrl);
+          }
+        }
+      } catch (error) {
+        console.error('Failed to load unit settings:', error);
+      }
+    };
+
+    loadSettings();
+  }, [unitId]);
+
+  const saveGPSOverride = async () => {
+    setSaving(true);
+    setSaveStatus('idle');
+
+    try {
+      const lat = parseFloat(latitude);
+      const lng = parseFloat(longitude);
+
+      if (isNaN(lat) || isNaN(lng)) {
+        throw new Error('Invalid coordinates');
+      }
+
+      const newOverride: UnitGPSOverride = {
+        unitId,
+        enabled,
+        latitude: lat,
+        longitude: lng,
+        lastUpdated: new Date().toISOString()
+      };
+
+      const savedOverrides = localStorage.getItem('unitGPSOverrides');
+      let overrides: UnitGPSOverride[] = savedOverrides ? JSON.parse(savedOverrides) : [];
+      
+      overrides = overrides.filter(override => override.unitId !== unitId);
+      overrides.push(newOverride);
+      
+      localStorage.setItem('unitGPSOverrides', JSON.stringify(overrides));
+      
+      setGpsOverride(newOverride);
+      setSaveStatus('success');
+      
+      onGPSOverrideChange?.(enabled ? newOverride : null);
+      
+      setTimeout(() => setSaveStatus('idle'), 2000);
+    } catch (error) {
+      setSaveStatus('error');
+      setTimeout(() => setSaveStatus('idle'), 3000);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveIPConfig = async () => {
+    setIpSaving(true);
+    setIpSaveStatus('idle');
+
+    try {
+      if (!ipAddress.trim() || !port.trim()) {
+        throw new Error('IP address and port are required');
+      }
+
+      const newIPConfig: UnitIPConfig = {
+        unitId,
+        ipAddress: ipAddress.trim(),
+        port: port.trim(),
+        lastUpdated: new Date().toISOString()
+      };
+
+      const savedIPConfigs = localStorage.getItem('unitIPConfigs');
+      let ipConfigs: UnitIPConfig[] = savedIPConfigs ? JSON.parse(savedIPConfigs) : [];
+      
+      ipConfigs = ipConfigs.filter(config => config.unitId !== unitId);
+      ipConfigs.push(newIPConfig);
+      
+      localStorage.setItem('unitIPConfigs', JSON.stringify(ipConfigs));
+      
+      setIpConfig(newIPConfig);
+      setIpSaveStatus('success');
+      
+      onIPConfigChange?.(newIPConfig);
+      
+      setTimeout(() => setIpSaveStatus('idle'), 2000);
+    } catch (error) {
+      setIpSaveStatus('error');
+      setTimeout(() => setIpSaveStatus('idle'), 3000);
+    } finally {
+      setIpSaving(false);
+    }
+  };
+
+  const saveNickname = async () => {
+    if (!nickname.trim()) {
+      // If nickname is empty, remove it
+      try {
+        const savedNicknames = localStorage.getItem('unitNicknames');
+        let nicknames: UnitNickname[] = savedNicknames ? JSON.parse(savedNicknames) : [];
+
+        nicknames = nicknames.filter(nick => nick.unitId !== unitId);
+        localStorage.setItem('unitNicknames', JSON.stringify(nicknames));
+
+        setNicknameSaveStatus('success');
+        setTimeout(() => setNicknameSaveStatus('idle'), 2000);
+      } catch (error) {
+        setNicknameSaveStatus('error');
+        setTimeout(() => setNicknameSaveStatus('idle'), 3000);
+      }
+      return;
+    }
+
+    setNicknameSaving(true);
+    setNicknameSaveStatus('idle');
+
+    try {
+      const newNickname: UnitNickname = {
+        unitId,
+        nickname: nickname.trim(),
+        lastUpdated: new Date().toISOString()
+      };
+
+      const savedNicknames = localStorage.getItem('unitNicknames');
+      let nicknames: UnitNickname[] = savedNicknames ? JSON.parse(savedNicknames) : [];
+
+      const existingIndex = nicknames.findIndex(nick => nick.unitId === unitId);
+      if (existingIndex >= 0) {
+        nicknames[existingIndex] = newNickname;
+      } else {
+        nicknames.push(newNickname);
+      }
+
+      localStorage.setItem('unitNicknames', JSON.stringify(nicknames));
+      setNicknameSaveStatus('success');
+      setTimeout(() => setNicknameSaveStatus('idle'), 2000);
+    } catch (error) {
+      setNicknameSaveStatus('error');
+      setTimeout(() => setNicknameSaveStatus('idle'), 3000);
+    } finally {
+      setNicknameSaving(false);
+    }
+  };
+
+  const saveGeofence = async () => {
+    setGeofenceSaving(true);
+    setGeofenceSaveStatus('idle');
+
+    try {
+      const centerLat = parseFloat(centerLatitude);
+      const centerLng = parseFloat(centerLongitude);
+      const radius = parseFloat(radiusYards);
+
+      if (isNaN(centerLat) || isNaN(centerLng) || isNaN(radius) || radius <= 0) {
+        throw new Error('Invalid geofence parameters');
+      }
+
+      const newGeofence: UnitGeofence = {
+        unitId,
+        enabled: geofenceEnabled,
+        centerLatitude: centerLat,
+        centerLongitude: centerLng,
+        radiusYards: radius,
+        lastUpdated: new Date().toISOString()
+      };
+
+      const savedGeofences = localStorage.getItem('unitGeofences');
+      let geofences: UnitGeofence[] = savedGeofences ? JSON.parse(savedGeofences) : [];
+
+      geofences = geofences.filter(fence => fence.unitId !== unitId);
+      if (geofenceEnabled) {
+        geofences.push(newGeofence);
+      }
+
+      localStorage.setItem('unitGeofences', JSON.stringify(geofences));
+
+      setGeofence(geofenceEnabled ? newGeofence : null);
+      setGeofenceSaveStatus('success');
+
+      setTimeout(() => setGeofenceSaveStatus('idle'), 2000);
+    } catch (error) {
+      setGeofenceSaveStatus('error');
+      setTimeout(() => setGeofenceSaveStatus('idle'), 3000);
+    } finally {
+      setGeofenceSaving(false);
+    }
+  };
+
+  const handleIconUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    // Check file type
+    if (!file.type.startsWith('image/')) {
+      setIconSaveStatus('error');
+      setTimeout(() => setIconSaveStatus('idle'), 3000);
+      return;
+    }
+
+    // Check file size (max 1MB)
+    if (file.size > 1024 * 1024) {
+      setIconSaveStatus('error');
+      setTimeout(() => setIconSaveStatus('idle'), 3000);
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const dataUrl = e.target?.result as string;
+      setIconPreview(dataUrl);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const saveIcon = async () => {
+    if (!iconPreview) return;
+
+    setIconSaving(true);
+    setIconSaveStatus('idle');
+
+    try {
+      const newIcon: UnitIcon = {
+        unitId,
+        iconDataUrl: iconPreview,
+        fileName: `icon-${unitId}`,
+        lastUpdated: new Date().toISOString()
+      };
+
+      const savedIcons = localStorage.getItem('unitIcons');
+      let icons: UnitIcon[] = savedIcons ? JSON.parse(savedIcons) : [];
+
+      const existingIndex = icons.findIndex(icon => icon.unitId === unitId);
+      if (existingIndex >= 0) {
+        icons[existingIndex] = newIcon;
+      } else {
+        icons.push(newIcon);
+      }
+
+      localStorage.setItem('unitIcons', JSON.stringify(icons));
+      setUnitIcon(newIcon);
+      setIconSaveStatus('success');
+      setTimeout(() => setIconSaveStatus('idle'), 2000);
+    } catch (error) {
+      setIconSaveStatus('error');
+      setTimeout(() => setIconSaveStatus('idle'), 3000);
+    } finally {
+      setIconSaving(false);
+    }
+  };
+
+  const removeIcon = () => {
+    setIconSaving(true);
+    setIconSaveStatus('idle');
+
+    try {
+      const savedIcons = localStorage.getItem('unitIcons');
+      let icons: UnitIcon[] = savedIcons ? JSON.parse(savedIcons) : [];
+
+      icons = icons.filter(icon => icon.unitId !== unitId);
+      localStorage.setItem('unitIcons', JSON.stringify(icons));
+
+      setUnitIcon(null);
+      setIconPreview(null);
+      setIconSaveStatus('success');
+      setTimeout(() => setIconSaveStatus('idle'), 2000);
+    } catch (error) {
+      setIconSaveStatus('error');
+      setTimeout(() => setIconSaveStatus('idle'), 3000);
+    } finally {
+      setIconSaving(false);
+    }
+  };
+
+  const handleSystemConfiguration = () => {
+    setSystemConfigError(null);
+
+    if (!ipConfig) {
+      setSystemConfigError('Configure IP address first');
+      return;
+    }
+
+    try {
+      localStorage.setItem('tempUnitConnection', JSON.stringify({
+        ip: ipConfig.ipAddress,
+        port: ipConfig.port,
+        unitId: unitId,
+        directConnect: true
+      }));
+
+      onNavigateToSystemConfig?.();
+    } catch (error) {
+      setSystemConfigError('Failed to navigate');
+    }
+  };
+
+  const fillCurrentGPS = () => {
+    if (currentGPS) {
+      setLatitude(currentGPS.latitude.toString());
+      setLongitude(currentGPS.longitude.toString());
+    }
+  };
+
+  const fillCurrentGPSAsGeofenceCenter = () => {
+    if (currentGPS) {
+      setCenterLatitude(currentGPS.latitude.toString());
+      setCenterLongitude(currentGPS.longitude.toString());
+    }
+  };
+
+  // Get last GPS position from logs
+  const getLastGPSFromLogs = () => {
+    const unitGPSMessages = logs
+      .filter(log =>
+        log.origin?.id === unitId &&
+        log.msg?.type_ === 'GpsMessage' &&
+        log.msg?.latitude !== undefined &&
+        log.msg?.longitude !== undefined
+      )
+      .sort((a, b) => new Date(b.server_received_at || b.time).getTime() - new Date(a.server_received_at || a.time).getTime());
+
+    if (unitGPSMessages.length === 0) {
+      return null;
+    }
+
+    const latestGPS = unitGPSMessages[0].msg;
+    const lat = parseFloat(latestGPS.latitude);
+    const lng = parseFloat(latestGPS.longitude);
+
+    // Check if coordinates are valid (not 0,0)
+    if (lat === 0 && lng === 0) {
+      return null;
+    }
+
+    return { latitude: lat, longitude: lng };
+  };
+
+  const fillLastGPSAsGeofenceCenter = () => {
+    const lastGPS = getLastGPSFromLogs();
+    if (lastGPS) {
+      setCenterLatitude(lastGPS.latitude.toString());
+      setCenterLongitude(lastGPS.longitude.toString());
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader className="pb-4">
+        <CardTitle className="text-lg">Unit Settings</CardTitle>
+        <CardDescription>Configure GPS override, IP address, and system access for {unitId}</CardDescription>
+      </CardHeader>
+      
+      <CardContent className="space-y-4">
+        {/* System Nickname Section */}
+        <div className="space-y-3">
+          <div className="flex items-center space-x-2">
+            <Settings className="h-4 w-4" />
+            <Label className="font-medium">System Nickname</Label>
+            {nickname && <Badge variant="secondary" className="text-xs">Set</Badge>}
+          </div>
+
+          <div className="space-y-3 pl-6">
+            <div className="space-y-2">
+              <Input
+                value={nickname}
+                onChange={(e) => setNickname(e.target.value)}
+                placeholder="Enter a nickname (e.g., Gold Kit)"
+                className="text-sm"
+              />
+              <p className="text-xs text-muted-foreground">
+                Optional display name that will appear under the unit ID on the dashboard
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between">
+              <div className="flex items-center space-x-2">
+                {nicknameSaveStatus === 'success' && (
+                  <div className="flex items-center space-x-1 text-green-600 dark:text-green-400">
+                    <CheckCircle className="h-3 w-3" />
+                    <span className="text-xs">Saved</span>
+                  </div>
+                )}
+                {nicknameSaveStatus === 'error' && (
+                  <div className="flex items-center space-x-1 text-red-600 dark:text-red-400">
+                    <AlertTriangle className="h-3 w-3" />
+                    <span className="text-xs">Error</span>
+                  </div>
+                )}
+              </div>
+              <Button
+                onClick={saveNickname}
+                disabled={nicknameSaving}
+                size="sm"
+                className="text-xs"
+              >
+                {nicknameSaving ? 'Saving...' : 'Save Nickname'}
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        <Separator />
+
+        {/* GPS Override Section */}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center space-x-2">
+              <MapPin className="h-4 w-4" />
+              <Label className="font-medium">GPS Override</Label>
+              {gpsOverride?.enabled && <Badge variant="secondary" className="text-xs">Active</Badge>}
+            </div>
+            <Switch checked={enabled} onCheckedChange={setEnabled} />
+          </div>
+
+          {enabled && (
+            <div className="space-y-3 pl-6 border-l-2 border-muted">
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <Input
+                    type="number"
+                    value={latitude}
+                    onChange={(e) => setLatitude(e.target.value)}
+                    placeholder="Latitude"
+                    className="text-xs"
+                  />
+                </div>
+                <div>
+                  <Input
+                    type="number"
+                    value={longitude}
+                    onChange={(e) => setLongitude(e.target.value)}
+                    placeholder="Longitude"
+                    className="text-xs"
+                  />
+                </div>
+              </div>
+              
+              <div className="flex items-center justify-between">
+                {currentGPS && (
+                  <Button onClick={fillCurrentGPS} variant="outline" size="sm" className="text-xs">
+                    Use Current GPS
+                  </Button>
+                )}
+                <Button
+                  onClick={saveGPSOverride}
+                  disabled={saving || !latitude || !longitude}
+                  size="sm"
+                  className="text-xs"
+                >
+                  {saving ? 'Saving...' : 'Save GPS'}
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <Separator />
+
+        {/* Icon Upload Section */}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center space-x-2">
+              <Image className="h-4 w-4" />
+              <Label className="font-medium">Custom Icon</Label>
+              {unitIcon && <Badge variant="secondary" className="text-xs">Custom</Badge>}
+            </div>
+          </div>
+
+          {iconPreview && (
+            <div className="flex items-center space-x-3 p-3 bg-slate-50 dark:bg-slate-800 rounded-lg border">
+              <div className="w-16 h-16 rounded-lg border-2 border-slate-200 dark:border-slate-600 overflow-hidden flex items-center justify-center bg-white">
+                <img
+                  src={iconPreview}
+                  alt="Unit icon preview"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+              <div className="flex-1">
+                <div className="text-sm font-medium">Icon Preview</div>
+                <div className="text-xs text-muted-foreground">
+                  This icon will appear on the dashboard instead of the default letter
+                </div>
+              </div>
+              <Button
+                onClick={removeIcon}
+                variant="outline"
+                size="sm"
+                className="text-xs text-red-600 hover:text-red-700"
+                disabled={iconSaving}
+              >
+                <X className="w-3 h-3 mr-1" />
+                Remove
+              </Button>
+            </div>
+          )}
+
+          <div className="space-y-2">
+            <div className="flex items-center space-x-2">
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handleIconUpload}
+                className="hidden"
+                id={`icon-upload-${unitId}`}
+              />
+              <Label
+                htmlFor={`icon-upload-${unitId}`}
+                className="cursor-pointer inline-flex items-center space-x-2 px-3 py-2 bg-white dark:bg-slate-700 border border-slate-300 dark:border-slate-600 rounded-md text-sm hover:bg-slate-50 dark:hover:bg-slate-600 transition-colors"
+              >
+                <Upload className="w-4 h-4" />
+                <span>Choose Image</span>
+              </Label>
+
+              {iconPreview && (
+                <Button
+                  onClick={saveIcon}
+                  disabled={iconSaving || !iconPreview}
+                  size="sm"
+                  className="text-xs"
+                >
+                  {iconSaving ? 'Saving...' : 'Save Icon'}
+                </Button>
+              )}
+
+              {iconSaveStatus === 'success' && (
+                <div className="flex items-center space-x-1 text-green-600 dark:text-green-400">
+                  <CheckCircle className="h-3 w-3" />
+                  <span className="text-xs">Saved</span>
+                </div>
+              )}
+              {iconSaveStatus === 'error' && (
+                <div className="flex items-center space-x-1 text-red-600 dark:text-red-400">
+                  <AlertTriangle className="h-3 w-3" />
+                  <span className="text-xs">Error</span>
+                </div>
+              )}
+            </div>
+
+            <div className="text-xs text-muted-foreground">
+              Upload a custom icon for this unit. Supported formats: PNG, JPG, GIF. Max size: 1MB.
+              The icon will be resized to fit dashboard cards.
+            </div>
+          </div>
+        </div>
+
+        <Separator />
+
+        {/* Geofence Section */}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center space-x-2">
+              <Shield className="h-4 w-4" />
+              <Label className="font-medium">Geofence</Label>
+              {geofence?.enabled && <Badge variant="destructive" className="text-xs">Active</Badge>}
+            </div>
+            <Switch checked={geofenceEnabled} onCheckedChange={setGeofenceEnabled} />
+          </div>
+
+          {geofenceEnabled && (
+            <div className="space-y-3 pl-6 border-l-2 border-muted">
+              <div className="text-xs text-muted-foreground mb-2">
+                Set a safe zone for this unit. Warnings will appear if the unit moves outside this area.
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <Label className="text-xs text-muted-foreground">Center Latitude</Label>
+                  <Input
+                    type="number"
+                    value={centerLatitude}
+                    onChange={(e) => setCenterLatitude(e.target.value)}
+                    placeholder="Latitude"
+                    className="text-xs"
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs text-muted-foreground">Center Longitude</Label>
+                  <Input
+                    type="number"
+                    value={centerLongitude}
+                    onChange={(e) => setCenterLongitude(e.target.value)}
+                    placeholder="Longitude"
+                    className="text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label className="text-xs text-muted-foreground">Radius (yards)</Label>
+                <Input
+                  type="number"
+                  value={radiusYards}
+                  onChange={(e) => setRadiusYards(e.target.value)}
+                  placeholder="100"
+                  min="10"
+                  max="1000"
+                  className="text-xs"
+                />
+                <div className="text-xs text-muted-foreground">
+                  Default: 100 yards (~91 meters). Recommended range: 10-1000 yards.
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <div className="flex items-center space-x-2">
+                  {currentGPS && (
+                    <Button onClick={fillCurrentGPSAsGeofenceCenter} variant="outline" size="sm" className="text-xs">
+                      Use Current GPS
+                    </Button>
+                  )}
+                  {getLastGPSFromLogs() && (
+                    <Button onClick={fillLastGPSAsGeofenceCenter} variant="outline" size="sm" className="text-xs">
+                      Use Last GPS Position
+                    </Button>
+                  )}
+                  {geofenceSaveStatus === 'success' && (
+                    <div className="flex items-center space-x-1 text-green-600 dark:text-green-400">
+                      <CheckCircle className="h-3 w-3" />
+                      <span className="text-xs">Saved</span>
+                    </div>
+                  )}
+                  {geofenceSaveStatus === 'error' && (
+                    <div className="flex items-center space-x-1 text-red-600 dark:text-red-400">
+                      <AlertTriangle className="h-3 w-3" />
+                      <span className="text-xs">Error</span>
+                    </div>
+                  )}
+                </div>
+                <Button
+                  onClick={saveGeofence}
+                  disabled={geofenceSaving || !centerLatitude || !centerLongitude || !radiusYards}
+                  size="sm"
+                  className="text-xs"
+                >
+                  {geofenceSaving ? 'Saving...' : 'Save Geofence'}
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <Separator />
+
+        {/* IP Configuration Section */}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center space-x-2">
+              <Network className="h-4 w-4" />
+              <Label className="font-medium">REST API Connection</Label>
+              {ipConfig && <Badge variant="secondary" className="text-xs">Configured</Badge>}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            <div className="col-span-2">
+              <Input
+                value={ipAddress}
+                onChange={(e) => setIpAddress(e.target.value)}
+                placeholder="IP Address"
+                className="text-xs"
+              />
+            </div>
+            <div>
+              <Input
+                value={port}
+                onChange={(e) => setPort(e.target.value)}
+                placeholder="Port"
+                className="text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between">
+            <div className="text-xs text-muted-foreground">
+              {ipConfig && `${ipConfig.ipAddress}:${ipConfig.port}`}
+            </div>
+            <Button
+              onClick={saveIPConfig}
+              disabled={ipSaving || !ipAddress || !port}
+              size="sm"
+              className="text-xs"
+            >
+              {ipSaving ? 'Saving...' : 'Save IP'}
+            </Button>
+          </div>
+        </div>
+
+        <Separator />
+
+        {/* System Configuration Section */}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center space-x-2">
+              <Settings className="h-4 w-4" />
+              <Label className="font-medium">System Configuration</Label>
+            </div>
+            <Button
+              onClick={handleSystemConfiguration}
+              disabled={!ipConfig}
+              size="sm"
+              className="text-xs"
+            >
+              Configure System
+            </Button>
+          </div>
+
+          {systemConfigError && (
+            <Alert variant="destructive" className="py-2">
+              <AlertTriangle className="h-3 w-3" />
+              <AlertDescription className="text-xs">{systemConfigError}</AlertDescription>
+            </Alert>
+          )}
+        </div>
+
+        {/* Status Messages */}
+        {(saveStatus === 'success' || ipSaveStatus === 'success' || geofenceSaveStatus === 'success') && (
+          <Alert className="py-2">
+            <CheckCircle className="h-3 w-3" />
+            <AlertDescription className="text-xs">Settings saved successfully</AlertDescription>
+          </Alert>
+        )}
+
+        {(saveStatus === 'error' || ipSaveStatus === 'error' || geofenceSaveStatus === 'error') && (
+          <Alert variant="destructive" className="py-2">
+            <AlertTriangle className="h-3 w-3" />
+            <AlertDescription className="text-xs">Failed to save settings</AlertDescription>
+          </Alert>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+// Helper function to get unit nickname
+export const getUnitNickname = (unitId: string): string | null => {
+  try {
+    const savedNicknames = localStorage.getItem('unitNicknames');
+    if (savedNicknames) {
+      const nicknames: UnitNickname[] = JSON.parse(savedNicknames);
+      const unitNickname = nicknames.find(nick => nick.unitId === unitId);
+      return unitNickname?.nickname || null;
+    }
+  } catch (error) {
+    console.error('Failed to load unit nickname:', error);
+  }
+  return null;
+};
+
+// Helper function to get unit geofence
+export const getUnitGeofence = (unitId: string): UnitGeofence | null => {
+  try {
+    const savedGeofences = localStorage.getItem('unitGeofences');
+    if (savedGeofences) {
+      const geofences: UnitGeofence[] = JSON.parse(savedGeofences);
+      const unitGeofence = geofences.find(fence => fence.unitId === unitId);
+      return unitGeofence || null;
+    }
+  } catch (error) {
+    console.error('Failed to load unit geofence:', error);
+  }
+  return null;
+};
+
+// Helper function to calculate distance between two GPS coordinates (Haversine formula)
+export const calculateDistance = (lat1: number, lon1: number, lat2: number, lon2: number): number => {
+  const R = 6371000; // Earth's radius in meters
+  const φ1 = lat1 * Math.PI / 180;
+  const φ2 = lat2 * Math.PI / 180;
+  const Δφ = (lat2 - lat1) * Math.PI / 180;
+  const Δλ = (lon2 - lon1) * Math.PI / 180;
+
+  const a = Math.sin(Δφ/2) * Math.sin(Δφ/2) +
+          Math.cos(φ1) * Math.cos(φ2) *
+          Math.sin(Δλ/2) * Math.sin(Δλ/2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+
+  return R * c; // Distance in meters
+};
+
+// Helper function to check if unit is outside geofence
+export const isUnitOutsideGeofence = (unitId: string, currentLat: number, currentLon: number): boolean => {
+  const geofence = getUnitGeofence(unitId);
+  if (!geofence || !geofence.enabled) {
+    return false;
+  }
+
+  const distanceMeters = calculateDistance(
+    geofence.centerLatitude,
+    geofence.centerLongitude,
+    currentLat,
+    currentLon
+  );
+
+  const radiusMeters = geofence.radiusYards * 0.9144; // Convert yards to meters
+  return distanceMeters > radiusMeters;
+};
+
+// Helper function to get unit custom icon
+export const getUnitIcon = (unitId: string): string | null => {
+  try {
+    const savedIcons = localStorage.getItem('unitIcons');
+    if (!savedIcons) return null;
+
+    const icons: UnitIcon[] = JSON.parse(savedIcons);
+    const unitIconData = icons.find(icon => icon.unitId === unitId);
+
+    return unitIconData?.iconDataUrl || null;
+  } catch (error) {
+    console.error('Error getting unit icon:', error);
+    return null;
+  }
+};
+
+export type { UnitIPConfig, UnitGeofence, UnitIcon };

@@ -1,56 +1,11 @@
 import { RequestHandler } from "express";
 
-// Generate demo GPS data for development/testing
-function generateDemoGPSData() {
-  const now = new Date();
-  const demoLogs = [];
-
-  // Charleston, SC area coordinates
-  const charlestonLat = 32.7767;
-  const charlestonLng = -79.9311;
-
-  // Generate data for 3 buoys and 2 shore stations
-  const units = [
-    { id: "2-001", type: "buoy", baseLatOffset: 0.1, baseLngOffset: 0.1 },
-    { id: "2-002", type: "buoy", baseLatOffset: -0.05, baseLngOffset: 0.15 },
-    { id: "2-003", type: "buoy", baseLatOffset: 0.08, baseLngOffset: -0.12 },
-    { id: "SS-101", type: "shore", baseLatOffset: 0.02, baseLngOffset: 0.02 },
-    { id: "SS-102", type: "shore", baseLatOffset: -0.03, baseLngOffset: -0.05 }
-  ];
-
-  units.forEach(unit => {
-    // Generate 10 GPS points over the last 2 hours for each unit
-    for (let i = 0; i < 10; i++) {
-      const timeOffset = i * 12 * 60 * 1000; // 12 minutes apart
-      const timestamp = new Date(now.getTime() - timeOffset);
-
-      // Add some realistic drift for buoys, minimal movement for shore stations
-      const drift = unit.type === "buoy" ? (Math.random() - 0.5) * 0.01 : (Math.random() - 0.5) * 0.001;
-
-      demoLogs.push({
-        time: timestamp.toISOString(),
-        origin: { id: unit.id },
-        msg: {
-          type_: "GpsMessage",
-          latitude: charlestonLat + unit.baseLatOffset + drift,
-          longitude: charlestonLng + unit.baseLngOffset + drift,
-          altitude: 2.5 + Math.random() * 3, // 2.5-5.5m altitude
-          satellites: 8 + Math.floor(Math.random() * 4), // 8-11 satellites
-          accuracy: 1.2 + Math.random() * 0.8 // 1.2-2.0m accuracy
-        }
-      });
-    }
-  });
-
-  // Sort by timestamp (newest first for dashboard display)
-  demoLogs.sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
-
-  console.log(`📍 Generated ${demoLogs.length} demo GPS data points for ${units.length} units`);
-  return demoLogs;
-}
-
 // Proxy to external log server
 export const getExternalLogs: RequestHandler = async (req, res) => {
+  console.log("🚀 External logs API called at:", new Date().toISOString());
+  console.log("📍 Request URL:", req.url);
+  console.log("📍 Request method:", req.method);
+
   const externalServerUrl = process.env.EXTERNAL_LOG_SERVER_URL || "http://127.0.0.1:3000/logs";
 
   try {
@@ -92,11 +47,113 @@ export const getExternalLogs: RequestHandler = async (req, res) => {
 
     console.error(`External log server error: ${errorMessage}`);
     console.error(`Attempted URL: ${externalServerUrl}`);
-    console.log("🧪 Serving demo GPS data instead...");
+    console.log("📭 External server unavailable - returning sample data for development");
 
-    // Serve demo GPS data when Flask server is unavailable
-    const demoData = generateDemoGPSData();
-    res.json(demoData);
+    // Return comprehensive sample data when Flask server is unavailable to prevent frontend errors
+    const now = new Date();
+    const sampleData = [
+      {
+        "time": new Date(now.getTime() - 60000).toISOString(),
+        "server_received_at": new Date(now.getTime() - 59000).toISOString(),
+        "origin": {"id": "2-01"},
+        "dest": null,
+        "msg": {
+          "type_": "GpsMessage",
+          "latitude": "42.3601",
+          "longitude": "-71.0589",
+          "altitude": "0"
+        }
+      },
+      {
+        "time": new Date(now.getTime() - 120000).toISOString(),
+        "server_received_at": new Date(now.getTime() - 119000).toISOString(),
+        "origin": {"id": "2-01"},
+        "dest": null,
+        "msg": {
+          "type_": "VoltageMessage",
+          "battery": "3.7"
+        }
+      },
+      {
+        "time": new Date(now.getTime() - 90000).toISOString(),
+        "server_received_at": new Date(now.getTime() - 89000).toISOString(),
+        "origin": {"id": "3-02"},
+        "dest": null,
+        "msg": {
+          "type_": "GpsMessage",
+          "latitude": "42.3611",
+          "longitude": "-71.0579",
+          "altitude": "5"
+        }
+      },
+      {
+        "time": new Date(now.getTime() - 30000).toISOString(),
+        "server_received_at": new Date(now.getTime() - 29000).toISOString(),
+        "origin": {"id": "3-02"},
+        "dest": null,
+        "msg": {
+          "type_": "VoltageMessage",
+          "battery": "3.9"
+        }
+      },
+      {
+        "time": now.toISOString(),
+        "server_received_at": new Date(now.getTime() + 1000).toISOString(),
+        "origin": {"id": "SYSTEM", "role": "system"},
+        "dest": null,
+        "msg": {
+          "type_": "SystemMessage",
+          "message": "Flask server unavailable - displaying sample data",
+          "status": "development_mode"
+        }
+      }
+    ];
+
+    res.json(sampleData);
+  }
+};
+
+// Check external log server health
+export const checkExternalServerHealth: RequestHandler = async (req, res) => {
+  const externalServerUrl = process.env.EXTERNAL_LOG_SERVER_URL || "http://127.0.0.1:3000/health";
+  const healthUrl = externalServerUrl.replace("/logs", "/health");
+
+  try {
+    console.log(`Checking external server health: ${healthUrl}`);
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 3000); // 3 second timeout for health check
+
+    const response = await fetch(healthUrl, {
+      method: 'GET',
+      headers: {
+        'Accept': 'application/json',
+        'User-Agent': 'Dashboard-Backend-Health/1.0'
+      },
+      signal: controller.signal
+    });
+
+    clearTimeout(timeoutId);
+
+    if (!response.ok) {
+      throw new Error(`Health check failed with ${response.status}: ${response.statusText}`);
+    }
+
+    const data = await response.json();
+    console.log("Flask server health check successful:", data);
+    res.json({
+      status: "healthy",
+      flask_server: data,
+      timestamp: new Date().toISOString()
+    });
+
+  } catch (error) {
+    console.error(`Flask server health check failed: ${error instanceof Error ? error.message : "Unknown error"}`);
+    res.status(502).json({
+      status: "unhealthy",
+      error: error instanceof Error ? error.message : "Unknown error",
+      timestamp: new Date().toISOString()
+    });
   }
 };
 

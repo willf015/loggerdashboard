@@ -1,5 +1,8 @@
 import React from 'react';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, Battery, RefreshCw, MapPinOff, MapPin, Shield } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { DashboardConfig, getUnitGroup, interpolateColor, calculateBatteryPercentage } from '@/types/dashboard-config';
+import { getUnitNickname, isUnitOutsideGeofence, getUnitGeofence, getUnitIcon } from '@/components/unit/UnitSystemSettings';
 
 interface UnitStatus {
   id: string;
@@ -15,103 +18,521 @@ interface DashboardContentProps {
   reportedUnits: Map<string, UnitStatus>;
   logs: any[];
   currentTime?: number; // For live timer updates
+  dashboardConfig: DashboardConfig;
+  isCompressedView?: boolean;
   onUnitClick?: (unitId: string) => void;
+  onRetry?: () => void;
 }
 
-// Format time since last message
+// Get latest battery voltage for a unit from logs
+const getLatestVoltage = (unitId: string, logs: any[]): number | null => {
+  const unitVoltageMessages = logs
+    .filter(log =>
+      log.origin?.id === unitId &&
+      log.msg?.type_ === 'VoltageMessage' &&
+      log.msg?.battery !== undefined
+    )
+    .sort((a, b) => new Date(b.server_received_at || b.time).getTime() - new Date(a.server_received_at || a.time).getTime());
+
+  if (unitVoltageMessages.length > 0) {
+    return parseFloat(unitVoltageMessages[0].msg.battery);
+  }
+
+  return null;
+};
+
+// Get latest GPS status for a unit from logs
+const getGPSStatus = (unitId: string, logs: any[]): 'good' | 'no-signal' | 'none' => {
+  const unitGPSMessages = logs
+    .filter(log =>
+      log.origin?.id === unitId &&
+      log.msg?.type_ === 'GpsMessage' &&
+      log.msg?.latitude !== undefined &&
+      log.msg?.longitude !== undefined
+    )
+    .sort((a, b) => new Date(b.server_received_at || b.time).getTime() - new Date(a.server_received_at || a.time).getTime());
+
+  if (unitGPSMessages.length === 0) {
+    return 'none'; // No GPS messages at all
+  }
+
+  const latestGPS = unitGPSMessages[0].msg;
+  const lat = parseFloat(latestGPS.latitude);
+  const lng = parseFloat(latestGPS.longitude);
+  const alt = parseFloat(latestGPS.altitude || '0');
+
+  // Check if coordinates are 0,0,0 (indicating no GPS signal)
+  if (lat === 0 && lng === 0 && alt === 0) {
+    return 'no-signal';
+  }
+
+  return 'good'; // Valid GPS coordinates
+};
+
+// Get latest GPS coordinates for a unit from logs
+const getLatestGPS = (unitId: string, logs: any[]): { latitude: number; longitude: number } | null => {
+  const unitGPSMessages = logs
+    .filter(log =>
+      log.origin?.id === unitId &&
+      log.msg?.type_ === 'GpsMessage' &&
+      log.msg?.latitude !== undefined &&
+      log.msg?.longitude !== undefined
+    )
+    .sort((a, b) => new Date(b.server_received_at || b.time).getTime() - new Date(a.server_received_at || a.time).getTime());
+
+  if (unitGPSMessages.length === 0) {
+    return null;
+  }
+
+  const latestGPS = unitGPSMessages[0].msg;
+  const lat = parseFloat(latestGPS.latitude);
+  const lng = parseFloat(latestGPS.longitude);
+
+  // Check if coordinates are valid (not 0,0)
+  if (lat === 0 && lng === 0) {
+    return null;
+  }
+
+  return { latitude: lat, longitude: lng };
+};
+
+// Format GPS coordinates for display
+const formatGPSCoordinates = (gps: { latitude: number; longitude: number } | null): string => {
+  if (!gps) return 'No GPS';
+
+  // Format to 4 decimal places for reasonable precision
+  const lat = gps.latitude.toFixed(4);
+  const lng = gps.longitude.toFixed(4);
+
+  return `${lat}, ${lng}`;
+};
+
+// Check if unit is outside its geofence
+const checkGeofenceStatus = (unitId: string, logs: any[]): 'inside' | 'outside' | 'no-geofence' | 'no-gps' => {
+  const geofence = getUnitGeofence(unitId);
+  if (!geofence || !geofence.enabled) {
+    return 'no-geofence';
+  }
+
+  const latestGPS = getLatestGPS(unitId, logs);
+  if (!latestGPS) {
+    return 'no-gps';
+  }
+
+  const isOutside = isUnitOutsideGeofence(unitId, latestGPS.latitude, latestGPS.longitude);
+  return isOutside ? 'outside' : 'inside';
+};
+
+// Format time since last message in natural readable format
 const formatTimeSince = (timestamp: string): string => {
   const now = new Date();
   const lastTime = new Date(timestamp);
   const diffMs = now.getTime() - lastTime.getTime();
 
-  if (diffMs < 0) return 'just now';
+  if (diffMs < 0) return '0 seconds';
 
-  const diffSeconds = Math.floor(diffMs / 1000);
-  const diffMinutes = Math.floor(diffSeconds / 60);
-  const diffHours = Math.floor(diffMinutes / 60);
-  const diffDays = Math.floor(diffHours / 24);
+  const totalSeconds = Math.floor(diffMs / 1000);
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
 
-  if (diffDays > 0) return `${diffDays}d ago`;
-  if (diffHours > 0) return `${diffHours}h ago`;
-  if (diffMinutes > 0) return `${diffMinutes}m ago`;
-  if (diffSeconds > 30) return `${diffSeconds}s ago`;
-  return 'just now';
+  // Build time string showing only relevant units
+  const parts = [];
+
+  if (days > 0) parts.push(`${days} day${days > 1 ? 's' : ''}`);
+  if (hours > 0) parts.push(`${hours} hour${hours > 1 ? 's' : ''}`);
+  if (minutes > 0) parts.push(`${minutes} min`);
+  if (seconds > 0 || parts.length === 0) parts.push(`${seconds} sec`);
+
+  // Return appropriate format based on time scale
+  if (days > 0) {
+    // For days: show "x day x hour x min"
+    return parts.slice(0, 3).join(' ');
+  } else if (hours > 0) {
+    // For hours: show "x hour x min x sec"
+    return parts.slice(0, 3).join(' ');
+  } else if (minutes > 0) {
+    // For minutes: show "x min x sec"
+    return parts.slice(0, 2).join(' ');
+  } else {
+    // For seconds only: show "x seconds"
+    return `${seconds} second${seconds !== 1 ? 's' : ''}`;
+  }
 };
 
 interface UnitSectionProps {
-  title: string;
+  group: any; // UnitGroupConfig from dashboard-config
   units: UnitStatus[];
-  color: {
-    bg: string;
-    border: string;
-    indicator: string;
-    count: string;
-  };
-  icon: React.ReactNode;
   currentTime?: number;
+  dashboardConfig: DashboardConfig;
+  logs: any[];
+  isCompressedView?: boolean;
   onUnitClick?: (unitId: string) => void;
 }
 
-function UnitSection({ title, units, color, icon, currentTime, onUnitClick }: UnitSectionProps) {
-  if (units.length === 0) return null;
+function UnitSection({ group, units, currentTime, dashboardConfig, logs, isCompressedView, onUnitClick }: UnitSectionProps) {
+  if (units.length === 0 || !group.enabled) return null;
+
+  // Grid classes for different views
+  const gridClasses = isCompressedView
+    ? "grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-10 2xl:grid-cols-12 gap-2"
+    : "grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4";
 
   return (
     <div className="mb-6 bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-200/60 dark:border-slate-700/60 overflow-hidden">
-      <div className="px-6 py-4 border-b border-slate-200/60 dark:border-slate-700/60">
+      <div className={`px-6 ${isCompressedView ? 'py-2' : 'py-4'} border-b border-slate-200/60 dark:border-slate-700/60`}>
         <div className="flex items-center space-x-3">
-          {icon}
+          <div
+            className={`${isCompressedView ? 'w-6 h-6' : 'w-8 h-8'} rounded-lg flex items-center justify-center flex-shrink-0`}
+            style={{ backgroundColor: group.icon.backgroundColor }}
+          >
+            <span className={`text-white font-bold ${isCompressedView ? 'text-xs' : 'text-sm'}`}>{group.icon.letter}</span>
+          </div>
           <div>
-            <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100">
-              {title}
+            <h3 className={`${isCompressedView ? 'text-base' : 'text-lg'} font-medium text-slate-900 dark:text-slate-100`}>
+              {group.name}
             </h3>
-            <div className="flex items-center space-x-2 mt-1">
-              <div className={`w-3 h-3 rounded-full ${color.indicator}`}></div>
-              <span className={`text-sm ${color.count}`}>
-                {units.length} {units.length === 1 ? 'unit' : 'units'} active
+            {!isCompressedView && (
+              <div className="flex items-center space-x-2 mt-1">
+                <div
+                  className="w-3 h-3 rounded-full"
+                  style={{ backgroundColor: group.icon.backgroundColor }}
+                ></div>
+                <span className="text-sm text-slate-600 dark:text-slate-300">
+                  {units.length} {units.length === 1 ? 'unit' : 'units'} active
+                </span>
+              </div>
+            )}
+            {isCompressedView && (
+              <span className="text-xs text-slate-600 dark:text-slate-300">
+                {units.length} units
               </span>
-            </div>
+            )}
           </div>
         </div>
       </div>
 
-      <div className="p-6">
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 gap-3">
+      <div className={`${isCompressedView ? 'p-3' : 'p-6'}`}>
+        <div className={gridClasses}>
           {units
             .sort((a, b) => a.id.localeCompare(b.id))
             .map((unit) => {
               const timeSince = formatTimeSince(unit.lastServerTime);
-              const isRecent = new Date().getTime() - new Date(unit.lastServerTime).getTime() < 300000; // 5 minutes
+              const timeDiffMs = new Date().getTime() - new Date(unit.lastServerTime).getTime();
 
+              // Get battery information
+              const latestVoltage = getLatestVoltage(unit.id, logs);
+              const batteryPercentage = latestVoltage ? calculateBatteryPercentage(latestVoltage, dashboardConfig.batteryConfig) : null;
+
+              // Get nickname for unit
+              const nickname = getUnitNickname(unit.id);
+
+              // Get GPS status
+              const gpsStatus = getGPSStatus(unit.id, logs);
+
+              // Get geofence status
+              const geofenceStatus = checkGeofenceStatus(unit.id, logs);
+
+              // Get GPS coordinates
+              const gpsCoordinates = getLatestGPS(unit.id, logs);
+
+              // Get custom icon for unit
+              const customIcon = getUnitIcon(unit.id);
+
+              // Determine status color based on time
+              let statusColor = 'text-green-600 dark:text-green-400'; // Recent
+              if (timeDiffMs > 300000 && timeDiffMs < 600000) {
+                statusColor = 'text-amber-600 dark:text-amber-400'; // Warning (5-10 min)
+              } else if (timeDiffMs >= 600000) {
+                statusColor = 'text-red-600 dark:text-red-400'; // Inactive (10+ min)
+              }
+
+              // Battery status color with modern palette
+              const getBatteryColor = (percentage: number | null) => {
+                if (percentage === null) return 'text-slate-500 dark:text-slate-400';
+                if (percentage >= 75) return 'text-emerald-600 dark:text-emerald-400';
+                if (percentage >= 50) return 'text-amber-600 dark:text-amber-400';
+                if (percentage >= 25) return 'text-orange-600 dark:text-orange-400';
+                return 'text-rose-600 dark:text-rose-400';
+              };
+
+              // Render compressed or detailed view based on toggle
+              if (isCompressedView) {
+                return (
+                  <div
+                    key={unit.id}
+                    onClick={() => onUnitClick?.(unit.id)}
+                    className="relative group cursor-pointer hover:scale-105 transition-transform duration-200"
+                    title={`${unit.id}${nickname ? ` (${nickname})` : ''} - ${timeSince} - GPS: ${formatGPSCoordinates(gpsCoordinates)} - ${batteryPercentage ? `${Math.round(batteryPercentage)}%` : 'No battery data'}`}
+                  >
+                    <div
+                      className="relative overflow-hidden rounded-lg shadow-sm hover:shadow-md border-2 transition-all duration-200 h-[80px] flex flex-col"
+                      style={{
+                        backgroundColor: (group.colors.background.startsWith('#') ? group.colors.background : group.icon.backgroundColor) + '20',
+                        borderColor: timeDiffMs < 300000 ? '#10b981' : timeDiffMs < 600000 ? '#f59e0b' : '#ef4444'
+                      }}
+                    >
+                      {/* Status indicator at top */}
+                      <div
+                        className="absolute top-0 left-0 right-0 h-0.5"
+                        style={{
+                          backgroundColor: timeDiffMs < 300000 ? '#10b981' : timeDiffMs < 600000 ? '#f59e0b' : '#ef4444'
+                        }}
+                      />
+
+                      <div className="p-2 flex flex-col h-full">
+                        {/* Unit ID and Icon */}
+                        <div className="flex items-center justify-between mb-1">
+                          <div className="flex items-center space-x-1">
+                            {customIcon ? (
+                              <div className="w-4 h-4 rounded-sm overflow-hidden flex-shrink-0">
+                                <img
+                                  src={customIcon}
+                                  alt={`${unit.id} icon`}
+                                  className="w-full h-full object-cover"
+                                />
+                              </div>
+                            ) : (
+                              <div
+                                className="w-4 h-4 rounded-sm flex items-center justify-center flex-shrink-0"
+                                style={{ backgroundColor: group.icon.backgroundColor }}
+                              >
+                                <span className="text-white font-bold text-xs">{group.icon.letter}</span>
+                              </div>
+                            )}
+                            <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              {unit.id}
+                            </span>
+                          </div>
+
+                          {/* Status dot */}
+                          <div
+                            className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${
+                              timeDiffMs < 300000 ? 'bg-green-500' :
+                              timeDiffMs < 600000 ? 'bg-amber-500' : 'bg-red-500'
+                            }`}
+                          />
+                        </div>
+
+                        {/* GPS Coordinates */}
+                        <div className="flex items-center justify-center mb-1">
+                          <span className="text-xs text-slate-600 dark:text-slate-300 font-mono truncate">
+                            {formatGPSCoordinates(gpsCoordinates)}
+                          </span>
+                        </div>
+
+                        {/* Battery and alerts indicator */}
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center space-x-1 min-w-0">
+                            {/* Battery indicator */}
+                            {dashboardConfig.batteryConfig.enabled && batteryPercentage !== null && (
+                              <div className="flex items-center space-x-0.5 flex-shrink-0">
+                                <Battery
+                                  className={`w-2.5 h-2.5 ${getBatteryColor(batteryPercentage)}`}
+                                  fill="currentColor"
+                                />
+                                <span className={`text-xs font-medium ${getBatteryColor(batteryPercentage)}`}>
+                                  {Math.round(batteryPercentage)}
+                                </span>
+                              </div>
+                            )}
+
+                            {/* Alert indicators */}
+                            {gpsStatus === 'no-signal' && (
+                              <div className="w-2 h-2 rounded-full bg-red-500 flex-shrink-0" title="No GPS Signal" />
+                            )}
+                            {geofenceStatus === 'outside' && (
+                              <div className="w-2 h-2 rounded-full bg-orange-500 flex-shrink-0" title="Outside Geofence" />
+                            )}
+                          </div>
+
+                          {/* Time since last contact */}
+                          <span className="text-xs text-slate-500 dark:text-slate-400 font-medium flex-shrink-0">
+                            {timeSince.replace(' ago', '')}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              }
+
+              // Detailed view (existing code)
               return (
                 <div
                   key={unit.id}
                   onClick={() => onUnitClick?.(unit.id)}
-                  className={`p-3 rounded-lg border-2 transition-all duration-500 cursor-pointer hover:shadow-lg hover:scale-105 ${color.bg} ${color.border}`}
+                  className="relative group cursor-pointer transform transition-all duration-300 hover:scale-[1.02] hover:-translate-y-1"
                 >
-                  <div className="text-center">
-                    <div className="text-xs font-medium mb-1 text-slate-600 dark:text-slate-300">
-                      {unit.type.toUpperCase().replace('-', ' ')}
-                    </div>
-                    <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                      {unit.id}
-                    </div>
-                    <div className={`w-3 h-3 rounded-full mx-auto mt-1 ${color.indicator} ${!isRecent ? 'opacity-50' : ''}`}></div>
+                  {/* Main Card with strong vibrant gradient background */}
+                  <div
+                    className="relative overflow-hidden rounded-2xl shadow-lg hover:shadow-xl border backdrop-blur-sm transition-all duration-300 h-[250px] flex flex-col"
+                    style={{
+                      background: `linear-gradient(135deg, ${
+                        typeof group.colors.background === 'string' && group.colors.background.startsWith('#')
+                          ? group.colors.background + '35'
+                          : group.icon.backgroundColor + '35'
+                      } 0%, ${
+                        typeof group.colors.background === 'string' && group.colors.background.startsWith('#')
+                          ? group.colors.background + '20'
+                          : group.icon.backgroundColor + '20'
+                      } 50%, ${
+                        typeof group.colors.background === 'string' && group.colors.background.startsWith('#')
+                          ? group.colors.background + '10'
+                          : group.icon.backgroundColor + '10'
+                      } 100%)`,
+                      borderColor: (group.colors.border.startsWith('#') ? group.colors.border : group.icon.backgroundColor) + '60'
+                    }}
+                  >
 
-                    {/* Time since last message */}
-                    <div className={`text-xs mt-1 font-medium ${
-                      isRecent
-                        ? 'text-green-600 dark:text-green-400'
-                        : 'text-amber-600 dark:text-amber-400'
-                    }`}>
-                      {timeSince}
+                    {/* Status indicator line at top */}
+                    <div
+                      className="absolute top-0 left-0 right-0 h-1"
+                      style={{
+                        background: timeDiffMs < 300000 ?
+                          'linear-gradient(90deg, #10b981 0%, #34d399 100%)' :
+                          timeDiffMs < 600000 ?
+                          'linear-gradient(90deg, #f59e0b 0%, #fbbf24 100%)' :
+                          'linear-gradient(90deg, #ef4444 0%, #f87171 100%)'
+                      }}
+                    />
+
+                    {/* Strong gradient overlay */}
+                    <div
+                      className="absolute inset-0 opacity-15"
+                      style={{
+                        background: `radial-gradient(circle at top right, ${
+                          typeof group.colors.background === 'string' && group.colors.background.startsWith('#')
+                            ? group.colors.background + '40'
+                            : group.icon.backgroundColor + '40'
+                        } 0%, transparent 70%)`
+                      }}
+                    />
+
+                    <div className="relative p-4 flex flex-col h-full">
+                      {/* Header with Unit ID, Icon and Status */}
+                      <div className="flex items-center justify-between mb-3">
+                        <div className="flex items-center space-x-3">
+                          {/* Custom Icon or Default Group Icon */}
+                          {customIcon ? (
+                            <div className="w-10 h-10 rounded-lg border-2 border-white/50 overflow-hidden flex items-center justify-center bg-white/10 backdrop-blur-sm shadow-sm">
+                              <img
+                                src={customIcon}
+                                alt={`${unit.id} icon`}
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
+                          ) : (
+                            <div
+                              className="w-10 h-10 rounded-lg flex items-center justify-center border-2 border-white/30 shadow-sm"
+                              style={{ backgroundColor: group.icon.backgroundColor }}
+                            >
+                              <span className="text-white font-bold text-sm">{group.icon.letter}</span>
+                            </div>
+                          )}
+
+                          <div>
+                            <div className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                              {unit.id}
+                            </div>
+                            {nickname && (
+                              <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                                {nickname}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Smaller status dot */}
+                        <div className="flex items-center space-x-1">
+                          <div
+                            className={`w-2 h-2 rounded-full ${
+                              timeDiffMs < 300000 ? 'bg-green-500 animate-pulse' :
+                              timeDiffMs < 600000 ? 'bg-amber-500' : 'bg-red-500'
+                            }`}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Status Grid - Flexible space */}
+                      <div className="flex flex-col space-y-2 flex-1">
+                        {/* Battery Status - Fixed height slot */}
+                        <div className="h-10">
+                          {dashboardConfig.batteryConfig.enabled && batteryPercentage !== null ? (
+                            <div className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-700/50 h-full">
+                              <div className="flex items-center space-x-2">
+                                <Battery
+                                  className={`w-4 h-4 ${getBatteryColor(batteryPercentage)}`}
+                                  fill="currentColor"
+                                />
+                                <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                                  Battery
+                                </span>
+                              </div>
+                              <span className={`text-sm font-bold ${getBatteryColor(batteryPercentage)}`}>
+                                {Math.round(batteryPercentage)}%
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="h-full" /> // Empty placeholder to maintain consistent spacing
+                          )}
+                        </div>
+
+                        {/* Alerts Row - Fixed height slot */}
+                        <div className="h-8">
+                          {(gpsStatus === 'no-signal' || geofenceStatus === 'outside') ? (
+                            <div className="flex items-center space-x-2 h-full">
+                              {gpsStatus === 'no-signal' && (
+                                <div className="flex items-center space-x-1 px-2 py-1 rounded-full bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300">
+                                  <MapPinOff className="w-3 h-3" />
+                                  <span className="text-xs font-medium">No GPS</span>
+                                </div>
+                              )}
+                              {geofenceStatus === 'outside' && (
+                                <div className="flex items-center space-x-1 px-2 py-1 rounded-full bg-orange-100 dark:bg-orange-900/30 text-orange-700 dark:text-orange-300">
+                                  <Shield className="w-3 h-3" />
+                                  <span className="text-xs font-medium">Outside</span>
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="h-full" /> // Empty placeholder to maintain consistent spacing
+                          )}
+                        </div>
+
+                        {/* GPS Coordinates - Fixed height slot */}
+                        <div className="h-8">
+                          <div className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-700/50 h-full">
+                            <div className="flex items-center space-x-2">
+                              <MapPin className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                              <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                                GPS
+                              </span>
+                            </div>
+                            <span className="text-xs font-mono text-slate-700 dark:text-slate-300">
+                              {formatGPSCoordinates(gpsCoordinates)}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Spacer to push last contact to bottom */}
+                        <div className="flex-1" />
+
+                        {/* Last Contact - Always at bottom */}
+                        <div className="pt-2 border-t border-slate-100 dark:border-slate-600">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs text-slate-500 dark:text-slate-400">Last contact</span>
+                            <span className={`text-xs font-medium ${statusColor}`}>
+                              {timeSince}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
                     </div>
 
-                    <div className="text-xs text-slate-600 dark:text-slate-400">
-                      {unit.messageCount} msgs
-                    </div>
-                    <div className="text-xs text-slate-600 dark:text-slate-400 truncate" title={unit.lastMessageType}>
-                      {unit.lastMessageType}
-                    </div>
+                    {/* Hover effect overlay */}
+                    <div className="absolute inset-0 bg-gradient-to-br from-white/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none" />
                   </div>
                 </div>
               );
@@ -127,75 +548,151 @@ export default function DashboardContent({
   reportedUnits,
   logs,
   currentTime,
-  onUnitClick
+  dashboardConfig,
+  isCompressedView,
+  onUnitClick,
+  onRetry
 }: DashboardContentProps) {
-  // Separate units by type
+  // Group units dynamically based on configuration
   const allUnits = Array.from(reportedUnits.values());
-  const drifters = allUnits.filter(u => u.type === 'drifter');
-  const buoys = allUnits.filter(u => u.type === 'buoy');
-  const shoreStations = allUnits.filter(u => u.type === 'shore-station');
+
+  // Create unit groups based on configuration
+  const unitGroups = dashboardConfig.unitGroups.map(groupConfig => {
+    const unitsInGroup = allUnits.filter(unit =>
+      getUnitGroup(unit.id, [groupConfig]) !== null
+    );
+
+    return {
+      config: groupConfig,
+      units: unitsInGroup
+    };
+  });
+
+  // Find ungrouped units (units that don't match any group pattern)
+  const groupedUnitIds = new Set();
+  unitGroups.forEach(group => {
+    group.units.forEach(unit => groupedUnitIds.add(unit.id));
+  });
+  const ungroupedUnits = allUnits.filter(unit => !groupedUnitIds.has(unit.id));
+
+  // Get units that are outside their geofence
+  const unitsOutsideGeofence = allUnits.filter(unit => {
+    return checkGeofenceStatus(unit.id, logs) === 'outside';
+  });
 
   return (
     <>
-      {error && (
-        <div className="mb-6 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4">
-          <div className="flex items-center">
-            <AlertCircle className="w-5 h-5 text-red-500 mr-3" />
+      {error && !error.includes('cancelled') && !error.includes('Component unmounted') && (
+        <div className="mb-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg p-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center">
+              <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 mr-2" />
+              <div className="text-sm text-amber-800 dark:text-amber-300">
+                Connection issues detected - retrying automatically
+              </div>
+            </div>
+            {onRetry && (
+              <Button
+                onClick={onRetry}
+                variant="outline"
+                size="sm"
+                className="text-amber-700 dark:text-amber-300 border-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40 ml-3"
+              >
+                <RefreshCw className="w-3 h-3 mr-1" />
+                Retry Now
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Geofence Warning Banner */}
+      {unitsOutsideGeofence.length > 0 && (
+        <div className="mb-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4">
+          <div className="flex items-start">
+            <Shield className="w-5 h-5 text-red-600 dark:text-red-400 mr-3 mt-0.5" />
             <div>
-              <h3 className="text-sm font-medium text-red-800 dark:text-red-300">Connection Error</h3>
-              <p className="text-sm text-red-700 dark:text-red-400 mt-1">{error}</p>
+              <h3 className="text-sm font-medium text-red-800 dark:text-red-300">
+                Geofence Alert: {unitsOutsideGeofence.length} Unit{unitsOutsideGeofence.length > 1 ? 's' : ''} Outside Safe Zone
+              </h3>
+              <div className="text-sm text-red-700 dark:text-red-400 mt-1">
+                The following units have moved outside their designated safe zones:
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {unitsOutsideGeofence.map(unit => {
+                    const geofence = getUnitGeofence(unit.id);
+                    const nickname = getUnitNickname(unit.id);
+                    return (
+                      <span
+                        key={unit.id}
+                        onClick={() => onUnitClick?.(unit.id)}
+                        className="inline-flex items-center px-2 py-1 bg-red-100 dark:bg-red-900/40 text-red-800 dark:text-red-300 text-xs font-medium rounded-full cursor-pointer hover:bg-red-200 dark:hover:bg-red-900/60"
+                      >
+                        {unit.id}
+                        {nickname && ` (${nickname})`}
+                        {geofence && (
+                          <span className="ml-1 text-xs opacity-75">
+                            {geofence.radiusYards}yd zone
+                          </span>
+                        )}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* Equipment Status Sections */}
+      {/* Dynamic Equipment Status Sections */}
       {reportedUnits.size > 0 && (
         <div className="space-y-6">
-          {/* Drifters Section */}
-          <UnitSection
-            title="Drifters"
-            units={drifters}
-            currentTime={currentTime}
-            onUnitClick={onUnitClick}
-            color={{
-              bg: 'bg-green-50 dark:bg-green-900/20',
-              border: 'border-green-200 dark:border-green-700',
-              indicator: 'bg-green-500',
-              count: 'text-slate-600 dark:text-slate-300'
-            }}
-            icon={<div className="w-8 h-8 bg-green-600 rounded-lg flex items-center justify-center flex-shrink-0"><span className="text-white font-bold text-sm">D</span></div>}
-          />
+          {unitGroups
+            .filter(group => group.config.enabled && group.units.length > 0)
+            .map(group => (
+              <UnitSection
+                key={group.config.id}
+                group={group.config}
+                units={group.units}
+                currentTime={currentTime}
+                dashboardConfig={dashboardConfig}
+                logs={logs}
+                isCompressedView={isCompressedView}
+                onUnitClick={onUnitClick}
+              />
+            ))}
 
-          {/* Buoys Section */}
-          <UnitSection
-            title="Buoys"
-            units={buoys}
-            currentTime={currentTime}
-            onUnitClick={onUnitClick}
-            color={{
-              bg: 'bg-blue-50 dark:bg-blue-900/20',
-              border: 'border-blue-200 dark:border-blue-700',
-              indicator: 'bg-blue-500',
-              count: 'text-slate-600 dark:text-slate-300'
-            }}
-            icon={<div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center flex-shrink-0"><span className="text-white font-bold text-sm">B</span></div>}
-          />
-
-          {/* Shore Stations Section */}
-          <UnitSection
-            title="Shore Stations"
-            units={shoreStations}
-            currentTime={currentTime}
-            onUnitClick={onUnitClick}
-            color={{
-              bg: 'bg-purple-50 dark:bg-purple-900/20',
-              border: 'border-purple-200 dark:border-purple-700',
-              indicator: 'bg-purple-500',
-              count: 'text-slate-600 dark:text-slate-300'
-            }}
-            icon={<div className="w-8 h-8 bg-purple-600 rounded-lg flex items-center justify-center flex-shrink-0"><span className="text-white font-bold text-sm">S</span></div>}
-          />
+          {/* Ungrouped Units Section */}
+          {ungroupedUnits.length > 0 && (
+            <UnitSection
+              group={{
+                id: 'ungrouped',
+                name: 'Other Units',
+                enabled: true,
+                unitPatterns: ['*'],
+                colors: {
+                  background: 'bg-gray-50/50 dark:bg-gray-900/20',
+                  border: '#6b7280',
+                  indicator: 'bg-gray-500',
+                  text: 'text-slate-600 dark:text-slate-300',
+                },
+                icon: {
+                  letter: '?',
+                  backgroundColor: '#6b7280',
+                },
+                fadeColors: {
+                  startColor: '#6b7280',
+                  endColor: '#9ca3af',
+                },
+              }}
+              units={ungroupedUnits}
+              currentTime={currentTime}
+              dashboardConfig={dashboardConfig}
+              logs={logs}
+              isCompressedView={isCompressedView}
+              onUnitClick={onUnitClick}
+            />
+          )}
         </div>
       )}
 
@@ -205,53 +702,11 @@ export default function DashboardContent({
           <div className="text-slate-500 dark:text-slate-400">
             <AlertCircle className="w-12 h-12 mx-auto mb-4 opacity-50" />
             <h3 className="text-lg font-medium mb-2">No Equipment Units Detected</h3>
-            <p className="text-sm">Waiting for drifters (1-xx), buoys (2-xx), or shore stations (3-xx) to report...</p>
+            <p className="text-sm">Waiting for units to report based on configured patterns...</p>
           </div>
         </div>
       )}
 
-      {/* Recent Messages */}
-      <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-200/60 dark:border-slate-700/60 overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200/60 dark:border-slate-700/60">
-          <h2 className="text-lg font-medium text-slate-900 dark:text-slate-100">Recent Messages</h2>
-        </div>
-        {logs.length > 0 ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-slate-50 dark:bg-slate-700">
-                <tr>
-                  <th className="px-4 py-3 text-left font-medium text-slate-900 dark:text-slate-100">Time</th>
-                  <th className="px-4 py-3 text-left font-medium text-slate-900 dark:text-slate-100">Unit</th>
-                  <th className="px-4 py-3 text-left font-medium text-slate-900 dark:text-slate-100">Type</th>
-                  <th className="px-4 py-3 text-left font-medium text-slate-900 dark:text-slate-100">Message</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
-                {logs.slice(0, 50).map((log, index) => (
-                  <tr key={index} className="hover:bg-slate-50 dark:hover:bg-slate-700">
-                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
-                      {new Date(log.time).toLocaleTimeString()}
-                    </td>
-                    <td className="px-4 py-3 text-slate-900 dark:text-slate-100 font-medium">
-                      {log.origin?.id || 'Unknown'}
-                    </td>
-                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
-                      {log.msg?.type_ || 'Unknown'}
-                    </td>
-                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
-                      {JSON.stringify(log.msg)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="px-6 py-8 text-center text-slate-500 dark:text-slate-400">
-            No messages received yet
-          </div>
-        )}
-      </div>
     </>
   );
 }

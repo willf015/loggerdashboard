@@ -29,8 +29,13 @@ export interface TideConfiguration {
 }
 
 export interface LoggingConfiguration {
-  // Based on the /api/v1/logging/settings endpoint
-  [key: string]: any; // We'll refine this once the endpoint is working
+  level: string;
+  console_output: boolean;
+  file_output: boolean;
+  file_path: string;
+  max_file_size: string;
+  max_files: number;
+  format: string;
 }
 
 export interface SystemConfigResponse<T> {

@@ -8,6 +8,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { DarkModeProvider } from "@/contexts/DarkModeContext";
 import Index from "./pages/Index";
+import UnitDetail from "./pages/UnitDetail";
+import SystemConfig from "./pages/SystemConfig";
+import Settings from "./pages/Settings";
+import AllLogs from "./pages/AllLogs";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -21,6 +25,10 @@ const App = () => (
         <BrowserRouter>
           <Routes>
             <Route path="/" element={<Index />} />
+            <Route path="/unit/:unitId" element={<UnitDetail />} />
+            <Route path="/system-config" element={<SystemConfig />} />
+            <Route path="/settings" element={<Settings />} />
+            <Route path="/all-logs" element={<AllLogs />} />
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
             <Route path="*" element={<NotFound />} />
           </Routes>

@@ -2,10 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ChromeTabs, ChromeTabsContent, ChromeTabsList, ChromeTabsTrigger } from '@/components/ui/chrome-tabs';
 import { Loader2, Settings, Save, RefreshCw, ExternalLink } from 'lucide-react';
 import { TideConfigForm } from '@/components/system-config/TideConfigForm';
 import { LoggingConfigForm } from '@/components/system-config/LoggingConfigForm';
+import { UnitConnectionForm } from '@/components/system-config/UnitConnectionForm';
 import { useSystemConfig } from '@/hooks/useSystemConfig';
 
 export default function SystemConfigContent() {
@@ -21,6 +22,8 @@ export default function SystemConfigContent() {
 
   const [activeTab, setActiveTab] = useState('tide');
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'success' | 'error'>('idle');
+  const [isConnected, setIsConnected] = useState(false);
+  const [hasAttemptedConnection, setHasAttemptedConnection] = useState(false);
 
   const handleSave = async (type: 'tide' | 'logging', data: any) => {
     setSaveStatus('saving');
@@ -37,6 +40,65 @@ export default function SystemConfigContent() {
       setTimeout(() => setSaveStatus('idle'), 3000);
     }
   };
+
+  const handleConnectionTest = (success: boolean) => {
+    setHasAttemptedConnection(true);
+    setIsConnected(success);
+    if (success) {
+      // Refresh configs when connection is successful
+      refetch();
+    }
+  };
+
+  const handleDisconnect = () => {
+    setIsConnected(false);
+    setHasAttemptedConnection(false);
+  };
+
+  // Show connection screen if not connected
+  if (!isConnected) {
+    return (
+      <div className="space-y-6">
+        {/* Header */}
+        <div className="flex items-center justify-between">
+          <div className="flex items-center space-x-2">
+            <Settings className="h-8 w-8 text-slate-900 dark:text-slate-100" />
+            <div>
+              <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Unit Connection Required</h1>
+              <p className="text-slate-600 dark:text-slate-400">
+                Connect to a unit before accessing system configuration
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {hasAttemptedConnection && !isConnected && (
+          <Alert variant="destructive">
+            <AlertDescription>
+              <div className="space-y-2">
+                <div className="font-medium">Connection Failed</div>
+                <div>Unable to connect to the unit. Please check the IP address, port, and ensure your REST API container is running.</div>
+              </div>
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {/* Connection Form */}
+        <div className="max-w-2xl mx-auto">
+          <UnitConnectionForm onConnectionTest={handleConnectionTest} />
+        </div>
+
+        <div className="text-center text-sm text-slate-500 dark:text-slate-400">
+          <p>Once connected, you'll be able to access:</p>
+          <ul className="list-disc list-inside mt-2 space-y-1">
+            <li>Tide Configuration Settings</li>
+            <li>Logging Configuration Settings</li>
+            <li>Real-time configuration management</li>
+          </ul>
+        </div>
+      </div>
+    );
+  }
 
   if (loading) {
     return (
@@ -56,14 +118,29 @@ export default function SystemConfigContent() {
         <div className="flex items-center space-x-2">
           <Settings className="h-8 w-8 text-slate-900 dark:text-slate-100" />
           <div>
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">System Configuration</h1>
+            <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
+              System Configuration{connectedUnitId ? ` - ${connectedUnitId}` : ''}
+            </h1>
             <p className="text-slate-600 dark:text-slate-400">
-              Manage system settings and configurations via REST API
+              {connectedUnitId
+                ? `Managing settings for ${connectedUnitId} via REST API`
+                : 'Manage system settings and configurations via REST API'
+              }
             </p>
           </div>
         </div>
 
         <div className="flex items-center space-x-2">
+          <Button
+            onClick={handleDisconnect}
+            variant="outline"
+            size="sm"
+            className="flex items-center space-x-2"
+          >
+            <Settings className="h-4 w-4" />
+            <span>Change Connection</span>
+          </Button>
+
           <a
             href="http://localhost:8000/docs"
             target="_blank"
@@ -87,26 +164,6 @@ export default function SystemConfigContent() {
         </div>
       </div>
 
-      {error && (
-        <Alert variant="destructive">
-          <AlertDescription>
-            <div className="space-y-2">
-              <div className="font-medium">Configuration Service Unavailable</div>
-              <div>{error}</div>
-              {error.includes('localhost:8000') && (
-                <div className="text-sm mt-2">
-                  <strong>To resolve this:</strong>
-                  <ul className="list-disc list-inside mt-1 space-y-1">
-                    <li>Ensure the REST API server is running on localhost:8000</li>
-                    <li>Check that the endpoints /api/v1/tide/settings and /api/v1/logging/settings are available</li>
-                    <li>Verify the OpenAPI specification is accessible at localhost:8000/openapi.json</li>
-                  </ul>
-                </div>
-              )}
-            </div>
-          </AlertDescription>
-        </Alert>
-      )}
 
       {saveStatus === 'success' && (
         <Alert>
@@ -128,100 +185,141 @@ export default function SystemConfigContent() {
       )}
 
       {/* Configuration Tabs */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Configuration Management</CardTitle>
-          <CardDescription>
+      <div className="space-y-4">
+        <div className="text-center">
+          <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Configuration Management</h2>
+          <p className="text-slate-600 dark:text-slate-400">
             Configure system settings and parameters through the REST API interface
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Tabs value={activeTab} onValueChange={setActiveTab}>
-            <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="tide">Tide Configuration</TabsTrigger>
-              <TabsTrigger value="logging">Logging Configuration</TabsTrigger>
-            </TabsList>
+          </p>
+        </div>
 
-            <TabsContent value="tide" className="space-y-4">
-              <div className="border rounded-lg p-4 dark:border-slate-700">
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100">Tide System Settings</h3>
-                    <p className="text-sm text-slate-600 dark:text-slate-400">Configure tide monitoring parameters and thresholds</p>
-                  </div>
-                  <Button
-                    onClick={() => handleSave('tide', tideConfig)}
-                    disabled={saveStatus === 'saving'}
-                    size="sm"
-                  >
-                    {saveStatus === 'saving' ? (
-                      <>
-                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                        Saving...
-                      </>
-                    ) : (
-                      <>
-                        <Save className="w-4 h-4 mr-2" />
-                        Save Changes
-                      </>
-                    )}
-                  </Button>
-                </div>
-                {tideConfig ? (
-                  <TideConfigForm
-                    config={tideConfig}
-                    onSave={(data) => handleSave('tide', data)}
-                    saving={saveStatus === 'saving'}
-                  />
-                ) : (
-                  <div className="text-center py-8 text-slate-500 dark:text-slate-400">
-                    No tide configuration data available
-                  </div>
-                )}
-              </div>
-            </TabsContent>
+        <ChromeTabs value={activeTab} onValueChange={setActiveTab}>
+          <ChromeTabsList>
+            <ChromeTabsTrigger value="tide">
+              Tide Configuration
+            </ChromeTabsTrigger>
+            <ChromeTabsTrigger value="logging">
+              Logging Configuration
+            </ChromeTabsTrigger>
+          </ChromeTabsList>
 
-            <TabsContent value="logging" className="space-y-4">
-              <div className="border rounded-lg p-4 dark:border-slate-700">
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100">Logging Configuration</h3>
-                    <p className="text-sm text-slate-600 dark:text-slate-400">Configure logging levels and output settings</p>
-                  </div>
-                  <Button
-                    onClick={() => handleSave('logging', loggingConfig)}
-                    disabled={saveStatus === 'saving'}
-                    size="sm"
-                  >
-                    {saveStatus === 'saving' ? (
-                      <>
-                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                        Saving...
-                      </>
-                    ) : (
-                      <>
-                        <Save className="w-4 h-4 mr-2" />
-                        Save Changes
-                      </>
-                    )}
-                  </Button>
+          <ChromeTabsContent value="tide">
+            <div className="space-y-4">
+              {error && (
+                <Alert variant="destructive">
+                  <AlertDescription>
+                    <div className="space-y-2">
+                      <div className="font-medium">Unable to connect to unit</div>
+                      <div>There was an error communicating with the connected unit.</div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={handleDisconnect}
+                        className="mt-2"
+                      >
+                        Change Connection
+                      </Button>
+                    </div>
+                  </AlertDescription>
+                </Alert>
+              )}
+
+              <div className="flex items-center justify-between mb-4">
+                <div>
+                  <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100">Tide System Settings</h3>
+                  <p className="text-sm text-slate-600 dark:text-slate-400">Configure tide monitoring parameters and thresholds</p>
                 </div>
-                {loggingConfig ? (
-                  <LoggingConfigForm
-                    config={loggingConfig}
-                    onSave={(data) => handleSave('logging', data)}
-                    saving={saveStatus === 'saving'}
-                  />
-                ) : (
-                  <div className="text-center py-8 text-slate-500 dark:text-slate-400">
-                    No logging configuration data available
-                  </div>
-                )}
+                <Button
+                  onClick={() => handleSave('tide', tideConfig)}
+                  disabled={saveStatus === 'saving'}
+                  size="sm"
+                >
+                  {saveStatus === 'saving' ? (
+                    <>
+                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                      Saving...
+                    </>
+                  ) : (
+                    <>
+                      <Save className="w-4 h-4 mr-2" />
+                      Save Changes
+                    </>
+                  )}
+                </Button>
               </div>
-            </TabsContent>
-          </Tabs>
-        </CardContent>
-      </Card>
+              {tideConfig ? (
+                <TideConfigForm
+                  config={tideConfig}
+                  onSave={(data) => handleSave('tide', data)}
+                  saving={saveStatus === 'saving'}
+                />
+              ) : (
+                <div className="text-center py-8 text-slate-500 dark:text-slate-400">
+                  No tide configuration data available
+                </div>
+              )}
+            </div>
+          </ChromeTabsContent>
+
+          <ChromeTabsContent value="logging">
+            <div className="space-y-4">
+              {error && (
+                <Alert variant="destructive">
+                  <AlertDescription>
+                    <div className="space-y-2">
+                      <div className="font-medium">Unable to connect to unit</div>
+                      <div>There was an error communicating with the connected unit.</div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={handleDisconnect}
+                        className="mt-2"
+                      >
+                        Change Connection
+                      </Button>
+                    </div>
+                  </AlertDescription>
+                </Alert>
+              )}
+
+              <div className="flex items-center justify-between mb-4">
+                <div>
+                  <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100">Logging Configuration</h3>
+                  <p className="text-sm text-slate-600 dark:text-slate-400">Configure logging levels and output settings</p>
+                </div>
+                <Button
+                  onClick={() => handleSave('logging', loggingConfig)}
+                  disabled={saveStatus === 'saving'}
+                  size="sm"
+                >
+                  {saveStatus === 'saving' ? (
+                    <>
+                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                      Saving...
+                    </>
+                  ) : (
+                    <>
+                      <Save className="w-4 h-4 mr-2" />
+                      Save Changes
+                    </>
+                  )}
+                </Button>
+              </div>
+              {loggingConfig ? (
+                <LoggingConfigForm
+                  config={loggingConfig}
+                  onSave={(data) => handleSave('logging', data)}
+                  saving={saveStatus === 'saving'}
+                />
+              ) : (
+                <div className="text-center py-8 text-slate-500 dark:text-slate-400">
+                  No logging configuration data available
+                </div>
+              )}
+            </div>
+          </ChromeTabsContent>
+        </ChromeTabs>
+      </div>
     </div>
   );
 }

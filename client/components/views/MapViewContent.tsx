@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -6,6 +6,7 @@ import { MapContainer, TileLayer, Marker, Popup, Polyline } from 'react-leaflet'
 import { RefreshCw, Loader2, AlertCircle } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import type { UnitGPSOverride } from '@/components/unit/UnitSystemSettings';
 
 // Fix for default markers in react-leaflet
 delete (L.Icon.Default.prototype as any)._getIconUrl;
@@ -40,6 +41,7 @@ interface UnitGPSData {
     altitude?: number;
     satellites?: number;
     accuracy?: number;
+    isOverride?: boolean;
   };
   track: Array<{
     latitude: number;
@@ -48,6 +50,7 @@ interface UnitGPSData {
     timestamp: number;
   }>;
   unitType: 'buoy' | 'shore-station';
+  hasOverride?: boolean;
 }
 
 // Charleston, SC area coordinates
@@ -60,6 +63,11 @@ export default function MapViewContent() {
   const [error, setError] = useState<string | null>(null);
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null);
   const [showTracks, setShowTracks] = useState(true);
+  const [gpsOverrides, setGpsOverrides] = useState<UnitGPSOverride[]>([]);
+
+  // Refs for cleanup and error handling
+  const mountedRef = useRef(true);
+  const controllerRef = useRef<AbortController | null>(null);
 
   // Helper functions
   const getUnitType = (unitId: string): 'buoy' | 'shore-station' => {
@@ -72,19 +80,25 @@ export default function MapViewContent() {
   };
 
   // Create custom markers for different unit types
-  const createUnitIcon = (unitType: 'buoy' | 'shore-station', isRecent: boolean = true) => {
+  const createUnitIcon = (unitType: 'buoy' | 'shore-station', isRecent: boolean = true, isOverride: boolean = false) => {
     const color = unitType === 'buoy' ? '#3b82f6' : '#8b5cf6'; // blue for buoys, purple for shore
     const opacity = isRecent ? 1.0 : 0.6;
-    
+
+    // Different styling for override positions
+    const borderColor = isOverride ? '#f59e0b' : 'white'; // orange border for overrides
+    const borderWidth = isOverride ? '4px' : '3px';
+    const letter = unitType === 'buoy' ? 'B' : 'S';
+    const displayLetter = isOverride ? '!' : letter; // Show exclamation for overrides
+
     return L.divIcon({
       className: 'custom-marker',
       html: `
         <div style="
-          background-color: ${color}; 
-          width: 20px; 
-          height: 20px; 
-          border-radius: 50%; 
-          border: 3px solid white; 
+          background-color: ${color};
+          width: 20px;
+          height: 20px;
+          border-radius: 50%;
+          border: ${borderWidth} solid ${borderColor};
           box-shadow: 0 2px 4px rgba(0,0,0,0.3);
           opacity: ${opacity};
           position: relative;
@@ -97,7 +111,7 @@ export default function MapViewContent() {
             color: white;
             font-size: 8px;
             font-weight: bold;
-          ">${unitType === 'buoy' ? 'B' : 'S'}</div>
+          ">${displayLetter}</div>
         </div>
       `,
       iconSize: [20, 20],
@@ -106,54 +120,25 @@ export default function MapViewContent() {
     });
   };
 
-  // Fetch logs and process GPS data
-  const fetchLogsAndProcessGPS = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-
+  // Load GPS overrides from localStorage
+  const loadGPSOverrides = useCallback(() => {
     try {
-      const response = await fetch("/api/external-logs");
-
-      if (!response.ok) {
-        if (response.status === 502) {
-          throw new Error("GPS data service is currently unavailable. The external log server may be offline.");
-        } else if (response.status === 503) {
-          throw new Error("GPS data service is temporarily unavailable. Please try again in a few moments.");
-        } else {
-          throw new Error(`GPS data service error (${response.status}): ${response.statusText}`);
-        }
-      }
-
-      const data = await response.json();
-      console.log("📍 Map View: Received", Array.isArray(data) ? data.length : 0, "log entries");
-
-      const allLogs = Array.isArray(data) ? data : [];
-      setLogs(allLogs);
-
-      // Process GPS data for all units
-      const gpsData = processGPSData(allLogs);
-      setUnitsGPSData(gpsData);
-      setLastUpdate(new Date());
-
-      console.log("🗺️ Map View: Processed GPS data for", gpsData.length, "units");
-
-    } catch (err) {
-      console.error("❌ Map View: Error fetching logs:", err);
-      if (err instanceof Error) {
-        if (err.message.includes('Failed to fetch')) {
-          setError("Unable to connect to GPS data service. Please check that the external log server is running and accessible.");
-        } else {
-          setError(err.message);
-        }
+      const savedOverrides = localStorage.getItem('unitGPSOverrides');
+      if (savedOverrides) {
+        const overrides: UnitGPSOverride[] = JSON.parse(savedOverrides);
+        const enabledOverrides = overrides.filter(override => override.enabled);
+        setGpsOverrides(enabledOverrides);
+        console.log("📍 Map View: Loaded", enabledOverrides.length, "GPS overrides");
       } else {
-        setError("Unknown error occurred while fetching GPS data");
+        setGpsOverrides([]);
       }
-    } finally {
-      setLoading(false);
+    } catch (error) {
+      console.error("❌ Map View: Error loading GPS overrides:", error);
+      setGpsOverrides([]);
     }
   }, []);
 
-  // Process logs to extract GPS data for all units
+  // Process logs to extract GPS data for all units including overrides
   const processGPSData = useCallback((logs: LogEntry[]): UnitGPSData[] => {
     const unitGPSMap = new Map<string, {
       positions: Array<{
@@ -166,15 +151,22 @@ export default function MapViewContent() {
         accuracy?: number;
       }>;
       unitType: 'buoy' | 'shore-station';
+      hasOverride?: boolean;
+      overridePosition?: {
+        latitude: number;
+        longitude: number;
+        time: string;
+        timestamp: number;
+      };
     }>();
 
-    // Collect all GPS messages
+    // Collect all GPS messages from logs
     logs.forEach(log => {
-      if (log.origin?.id && 
-          log.msg?.type_ === 'GpsMessage' && 
-          log.msg?.latitude !== undefined && 
+      if (log.origin?.id &&
+          log.msg?.type_ === 'GpsMessage' &&
+          log.msg?.latitude !== undefined &&
           log.msg?.longitude !== undefined) {
-        
+
         const unitId = log.origin.id;
         const position = {
           latitude: Number(log.msg.latitude),
@@ -197,26 +189,193 @@ export default function MapViewContent() {
       }
     });
 
-    // Convert to final format
-    const result: UnitGPSData[] = [];
-    
-    unitGPSMap.forEach((data, unitId) => {
-      if (data.positions.length > 0) {
-        // Sort by timestamp and get latest
-        data.positions.sort((a, b) => a.timestamp - b.timestamp);
-        const latestPosition = data.positions[data.positions.length - 1];
-        
-        result.push({
-          unitId,
-          latestPosition,
-          track: data.positions.slice(-50), // Last 50 positions for track
-          unitType: data.unitType
+    // Add GPS overrides
+    console.log(`📍 Processing ${gpsOverrides.length} GPS overrides:`, gpsOverrides.map(o => `${o.unitId}:(${o.latitude},${o.longitude})`));
+    gpsOverrides.forEach(override => {
+      const unitId = override.unitId;
+      const overridePosition = {
+        latitude: override.latitude,
+        longitude: override.longitude,
+        time: override.lastUpdated,
+        timestamp: new Date(override.lastUpdated).getTime(),
+      };
+
+      console.log(`📍 Adding GPS override for ${unitId} at (${override.latitude}, ${override.longitude})`);
+
+      if (!unitGPSMap.has(unitId)) {
+        unitGPSMap.set(unitId, {
+          positions: [],
+          unitType: getUnitType(unitId),
+          hasOverride: true,
+          overridePosition
         });
+        console.log(`📍 Created new entry for ${unitId} with override`);
+      } else {
+        const data = unitGPSMap.get(unitId)!;
+        data.hasOverride = true;
+        data.overridePosition = overridePosition;
+        console.log(`📍 Updated existing entry for ${unitId} with override`);
       }
     });
 
+    // Convert to final format
+    const result: UnitGPSData[] = [];
+
+    unitGPSMap.forEach((data, unitId) => {
+      // Use override position if available, otherwise use latest GPS
+      let latestPosition;
+      let hasOverride = false;
+
+      if (data.hasOverride && data.overridePosition) {
+        latestPosition = {
+          ...data.overridePosition,
+          isOverride: true
+        };
+        hasOverride = true;
+      } else if (data.positions.length > 0) {
+        // Sort by timestamp and get latest real GPS position
+        data.positions.sort((a, b) => a.timestamp - b.timestamp);
+        latestPosition = {
+          ...data.positions[data.positions.length - 1],
+          isOverride: false
+        };
+      }
+
+      // Only include units that have either GPS data or override
+      if (latestPosition) {
+        console.log(`📍 Final GPS data for ${unitId}:`,
+          `(${latestPosition.latitude}, ${latestPosition.longitude})`,
+          hasOverride ? '🔧 OVERRIDE' : '📡 GPS'
+        );
+        result.push({
+          unitId,
+          latestPosition,
+          track: data.positions.slice(-50), // Last 50 real GPS positions for track
+          unitType: data.unitType,
+          hasOverride
+        });
+      } else {
+        console.log(`📍 No GPS data for ${unitId}`);
+      }
+    });
+
+    console.log(`📍 Total units with GPS data: ${result.length}`, result.map(u => `${u.unitId}${u.hasOverride ? '🔧' : ''}`));
     return result;
-  }, []);
+  }, [gpsOverrides]);
+
+  // Fetch logs and process GPS data
+  const fetchLogsAndProcessGPS = useCallback(async () => {
+    // Clean up any existing fetch request
+    if (controllerRef.current) {
+      controllerRef.current.abort('Superseded by new request');
+    }
+
+    // Create new abort controller for this request
+    const controller = new AbortController();
+    controllerRef.current = controller;
+
+    if (!mountedRef.current) return;
+
+    setLoading(true);
+    setError(null);
+
+    let timeoutId: NodeJS.Timeout | null = null;
+
+    try {
+      // Load GPS overrides first
+      loadGPSOverrides();
+
+      // Set up timeout for the fetch request
+      timeoutId = setTimeout(() => {
+        controller.abort('Request timeout');
+      }, 10000); // 10 second timeout
+
+      const response = await fetch("/api/external-logs", {
+        signal: controller.signal,
+        headers: {
+          'Accept': 'application/json',
+        }
+      });
+
+      // Clear timeout on successful response
+      if (timeoutId) {
+        clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+
+      if (!response.ok) {
+        if (response.status === 502) {
+          throw new Error("GPS data service is currently unavailable. The external log server may be offline.");
+        } else if (response.status === 503) {
+          throw new Error("GPS data service is temporarily unavailable. Please try again in a few moments.");
+        } else {
+          throw new Error(`GPS data service error (${response.status}): ${response.statusText}`);
+        }
+      }
+
+      const data = await response.json();
+      console.log("📍 Map View: Received", Array.isArray(data) ? data.length : 0, "log entries");
+
+      // Only update state if component is still mounted
+      if (!mountedRef.current) return;
+
+      const allLogs = Array.isArray(data) ? data : [];
+      setLogs(allLogs);
+
+      // Process GPS data for all units (will include overrides)
+      const gpsData = processGPSData(allLogs);
+      setUnitsGPSData(gpsData);
+      setLastUpdate(new Date());
+
+      console.log("🗺️ Map View: Processed GPS data for", gpsData.length, "units");
+
+      // Clear controller ref on success (only if it's still the same controller)
+      if (controllerRef.current === controller) {
+        controllerRef.current = null;
+      }
+
+    } catch (err) {
+      console.error("❌ Map View: Error fetching logs:", err);
+
+      // Ensure timeout is cleaned up
+      if (timeoutId) {
+        clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+
+      let errorMessage = "Unknown error occurred while fetching GPS data";
+
+      if (err instanceof Error) {
+        if (err.name === 'AbortError') {
+          // Check the abort reason to provide better error messages
+          const abortReason = controller.signal.reason;
+          if (typeof abortReason === 'string' && abortReason.includes('timeout')) {
+            errorMessage = "Connection timeout: The GPS data service is taking too long to respond.";
+          } else if (typeof abortReason === 'string' && (abortReason.includes('Superseded') || abortReason.includes('Component unmounted'))) {
+            // Don't show error for superseded requests or component unmounting
+            return;
+          } else {
+            // Don't show generic abort errors - these are usually transient
+            return;
+          }
+        } else if (err.message.includes('Failed to fetch')) {
+          errorMessage = "Unable to connect to GPS data service. Please check that the external log server is running and accessible.";
+        } else {
+          errorMessage = err.message;
+        }
+      }
+
+      // Only update error state if component is still mounted
+      if (mountedRef.current) {
+        setError(errorMessage);
+      }
+    } finally {
+      // Only update loading state if component is still mounted
+      if (mountedRef.current) {
+        setLoading(false);
+      }
+    }
+  }, [loadGPSOverrides, processGPSData]);
 
   // Calculate if position is recent (within last hour)
   const isRecentPosition = (timeStr: string): boolean => {
@@ -225,10 +384,57 @@ export default function MapViewContent() {
     return positionTime > oneHourAgo;
   };
 
+  // Cleanup on unmount
+  useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+      if (controllerRef.current) {
+        controllerRef.current.abort('Component unmounted');
+        controllerRef.current = null;
+      }
+    };
+  }, []);
+
   // Initial load
   useEffect(() => {
     fetchLogsAndProcessGPS();
-  }, [fetchLogsAndProcessGPS]);
+  }, []); // Remove fetchLogsAndProcessGPS dependency to prevent infinite loop
+
+  // Listen for GPS override changes and refresh data
+  useEffect(() => {
+    const handleStorageChange = (e: StorageEvent) => {
+      if (e.key === 'unitGPSOverrides' && mountedRef.current) {
+        console.log("📍 Map View: GPS overrides changed, refreshing data");
+        loadGPSOverrides();
+        // Re-process GPS data with new overrides
+        const gpsData = processGPSData(logs);
+        if (mountedRef.current) {
+          setUnitsGPSData(gpsData);
+        }
+      }
+    };
+
+    window.addEventListener('storage', handleStorageChange);
+    return () => window.removeEventListener('storage', handleStorageChange);
+  }, [loadGPSOverrides, processGPSData, logs]);
+
+  // Refresh GPS overrides periodically to catch same-tab changes
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (mountedRef.current) {
+        loadGPSOverrides();
+        // Re-process GPS data with current overrides
+        const gpsData = processGPSData(logs);
+        if (mountedRef.current) {
+          setUnitsGPSData(gpsData);
+        }
+      }
+    }, 2000); // Check every 2 seconds
+
+    return () => clearInterval(interval);
+  }, [loadGPSOverrides, processGPSData, logs]);
 
   if (loading) {
     return (
@@ -270,6 +476,21 @@ export default function MapViewContent() {
             <span>Refresh</span>
           </Button>
 
+          <Button
+            onClick={() => {
+              console.log("📍 Manual GPS override refresh triggered");
+              loadGPSOverrides();
+              const gpsData = processGPSData(logs);
+              setUnitsGPSData(gpsData);
+            }}
+            variant="outline"
+            size="sm"
+            className="flex items-center space-x-2"
+          >
+            <RefreshCw className="w-4 h-4" />
+            <span>Override Sync</span>
+          </Button>
+
           {lastUpdate && (
             <div className="text-sm text-slate-600 dark:text-slate-400">
               Updated: {lastUpdate.toLocaleTimeString()}
@@ -305,17 +526,21 @@ export default function MapViewContent() {
             Unit Positions - Charleston Area
             <div className="flex items-center space-x-4 text-sm text-muted-foreground">
               <div className="flex items-center space-x-2">
-                <div className="w-3 h-3 rounded-full bg-blue-500"></div>
+                <div className="w-3 h-3 rounded-full bg-blue-500 border border-white"></div>
                 <span>Buoys</span>
               </div>
               <div className="flex items-center space-x-2">
-                <div className="w-3 h-3 rounded-full bg-purple-500"></div>
+                <div className="w-3 h-3 rounded-full bg-purple-500 border border-white"></div>
                 <span>Shore Stations</span>
+              </div>
+              <div className="flex items-center space-x-2">
+                <div className="w-3 h-3 rounded-full bg-blue-500 border-2 border-orange-400"></div>
+                <span>GPS Override</span>
               </div>
             </div>
           </CardTitle>
           <CardDescription>
-            Real-time GPS positions of all units. Click markers for details.
+            Real-time GPS positions and manual overrides. Orange borders indicate manually set positions.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -334,12 +559,13 @@ export default function MapViewContent() {
 
                 {unitsGPSData.map((unit) => {
                   const isRecent = isRecentPosition(unit.latestPosition.time);
-                  const icon = createUnitIcon(unit.unitType, isRecent);
+                  const isOverride = unit.latestPosition.isOverride || false;
+                  const icon = createUnitIcon(unit.unitType, isRecent, isOverride);
 
                   return (
                     <React.Fragment key={unit.unitId}>
-                      {/* Unit tracks */}
-                      {showTracks && unit.track.length > 1 && (
+                      {/* Unit tracks (only show real GPS tracks, not for overrides) */}
+                      {showTracks && unit.track.length > 1 && !isOverride && (
                         <Polyline
                           positions={unit.track.map(pos => [pos.latitude, pos.longitude] as [number, number])}
                           color={unit.unitType === 'buoy' ? '#3b82f6' : '#8b5cf6'}
@@ -357,22 +583,34 @@ export default function MapViewContent() {
                           <div className="space-y-2">
                             <div className="font-semibold text-lg">
                               {getUnitDisplayName(unit.unitId)}
+                              {isOverride && (
+                                <span className="ml-2 px-2 py-1 bg-orange-100 text-orange-800 text-xs rounded-full">
+                                  Override
+                                </span>
+                              )}
                             </div>
                             <div className="space-y-1 text-sm">
                               <div><strong>Position:</strong></div>
                               <div>Lat: {unit.latestPosition.latitude.toFixed(6)}</div>
                               <div>Lng: {unit.latestPosition.longitude.toFixed(6)}</div>
-                              {unit.latestPosition.altitude && (
+                              {!isOverride && unit.latestPosition.altitude && (
                                 <div>Alt: {unit.latestPosition.altitude}m</div>
                               )}
-                              {unit.latestPosition.satellites && (
+                              {!isOverride && unit.latestPosition.satellites && (
                                 <div>Satellites: {unit.latestPosition.satellites}</div>
                               )}
-                              <div><strong>Last Update:</strong></div>
+                              <div><strong>{isOverride ? 'Override Set:' : 'Last Update:'}</strong></div>
                               <div>{new Date(unit.latestPosition.time).toLocaleString()}</div>
-                              <div className="text-xs text-muted-foreground">
-                                Track: {unit.track.length} GPS points
-                              </div>
+                              {isOverride && (
+                                <div className="text-xs text-orange-600 font-medium">
+                                  This is a manually set GPS override position
+                                </div>
+                              )}
+                              {!isOverride && (
+                                <div className="text-xs text-muted-foreground">
+                                  Track: {unit.track.length} GPS points
+                                </div>
+                              )}
                             </div>
                           </div>
                         </Popup>
