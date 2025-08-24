@@ -2,6 +2,7 @@ import { RequestHandler } from "express";
 
 // Proxy to external log server
 export const getExternalLogs: RequestHandler = async (req, res) => {
+  const startTime = Date.now();
   console.log("🚀 External logs API called at:", new Date().toISOString());
   console.log("📍 Request URL:", req.url);
   console.log("📍 Request method:", req.method);
@@ -9,11 +10,12 @@ export const getExternalLogs: RequestHandler = async (req, res) => {
   const externalServerUrl = process.env.EXTERNAL_LOG_SERVER_URL || "http://127.0.0.1:3000/logs";
 
   try {
-    console.log(`Attempting to fetch from: ${externalServerUrl}`);
+    console.log(`⏰ [${Date.now() - startTime}ms] Attempting to fetch from: ${externalServerUrl}`);
 
     // Try with a timeout and proper error handling
+    // Reduced timeout to allow faster fallback when Flask server is unavailable
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5000); // 5 second timeout
+    const timeoutId = setTimeout(() => controller.abort(), 2000); // 2 second timeout
 
     const response = await fetch(externalServerUrl, {
       method: 'GET',
@@ -31,7 +33,7 @@ export const getExternalLogs: RequestHandler = async (req, res) => {
     }
 
     const data = await response.json();
-    console.log(`Successfully fetched ${Array.isArray(data) ? data.length : 'unknown'} log entries`);
+    console.log(`⏰ [${Date.now() - startTime}ms] Successfully fetched ${Array.isArray(data) ? data.length : 'unknown'} log entries`);
     res.json(data);
 
   } catch (error) {
@@ -45,95 +47,13 @@ export const getExternalLogs: RequestHandler = async (req, res) => {
       }
     }
 
-    console.error(`External log server error: ${errorMessage}`);
+    console.error(`⏰ [${Date.now() - startTime}ms] External log server error: ${errorMessage}`);
     console.error(`Attempted URL: ${externalServerUrl}`);
-    console.log("📭 External server unavailable - returning sample data for development");
+    console.log(`📭 [${Date.now() - startTime}ms] External server unavailable - returning empty data`);
 
-    // Return comprehensive sample data when Flask server is unavailable to prevent frontend errors
-    const now = new Date();
-    const sampleData = [
-      {
-        "time": new Date(now.getTime() - 60000).toISOString(),
-        "server_received_at": new Date(now.getTime() - 59000).toISOString(),
-        "origin": {"id": "2-01"},
-        "dest": null,
-        "msg": {
-          "type_": "GpsMessage",
-          "latitude": "42.3601",
-          "longitude": "-71.0589",
-          "altitude": "0"
-        }
-      },
-      {
-        "time": new Date(now.getTime() - 120000).toISOString(),
-        "server_received_at": new Date(now.getTime() - 119000).toISOString(),
-        "origin": {"id": "2-01"},
-        "dest": null,
-        "msg": {
-          "type_": "VoltageMessage",
-          "battery": "3.7"
-        }
-      },
-      {
-        "time": new Date(now.getTime() - 90000).toISOString(),
-        "server_received_at": new Date(now.getTime() - 89000).toISOString(),
-        "origin": {"id": "3-02"},
-        "dest": null,
-        "msg": {
-          "type_": "GpsMessage",
-          "latitude": "42.3611",
-          "longitude": "-71.0579",
-          "altitude": "5"
-        }
-      },
-      {
-        "time": new Date(now.getTime() - 30000).toISOString(),
-        "server_received_at": new Date(now.getTime() - 29000).toISOString(),
-        "origin": {"id": "3-02"},
-        "dest": null,
-        "msg": {
-          "type_": "VoltageMessage",
-          "battery": "3.9"
-        }
-      },
-      {
-        "time": new Date(now.getTime() - 45000).toISOString(),
-        "server_received_at": new Date(now.getTime() - 44000).toISOString(),
-        "origin": {"id": "3-06"},
-        "dest": null,
-        "msg": {
-          "type_": "RxLiveStatusMessage",
-          "detection_count": "12",
-          "ping_count": "3",
-          "line_voltage": "12.34"
-        }
-      },
-      {
-        "time": new Date(now.getTime() - 150000).toISOString(),
-        "server_received_at": new Date(now.getTime() - 149000).toISOString(),
-        "origin": {"id": "3-06"},
-        "dest": null,
-        "msg": {
-          "type_": "RxLiveStatusMessage",
-          "detection_count": "8",
-          "ping_count": "2",
-          "line_voltage": "12.28"
-        }
-      },
-      {
-        "time": now.toISOString(),
-        "server_received_at": new Date(now.getTime() + 1000).toISOString(),
-        "origin": {"id": "SYSTEM", "role": "system"},
-        "dest": null,
-        "msg": {
-          "type_": "SystemMessage",
-          "message": "Flask server unavailable - displaying sample data",
-          "status": "development_mode"
-        }
-      }
-    ];
-
-    res.json(sampleData);
+    // Return empty array when Flask server is unavailable - no fake data
+    console.log(`✅ [${Date.now() - startTime}ms] Sending empty response - Flask server required for real data`);
+    res.json([]);
   }
 };
 

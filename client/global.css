@@ -121,6 +121,68 @@
   }
 }
 
+/* Message alert animations */
+@keyframes messageGlow {
+  0% {
+    box-shadow: 0 0 5px rgba(59, 130, 246, 0.5);
+  }
+  50% {
+    box-shadow: 0 0 20px rgba(59, 130, 246, 0.8), 0 0 30px rgba(59, 130, 246, 0.6);
+  }
+  100% {
+    box-shadow: 0 0 5px rgba(59, 130, 246, 0.5);
+  }
+}
+
+@keyframes rippleEffect {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.05);
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes fadeInOut {
+  0% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+
+/* Animation classes for unit cards */
+.message-alert {
+  animation: messageGlow 2s ease-in-out infinite, rippleEffect 3s ease-in-out;
+}
+
+.message-alert-ring {
+  position: absolute;
+  top: -4px;
+  left: -4px;
+  right: -4px;
+  bottom: -4px;
+  border: 2px solid rgba(59, 130, 246, 0.6);
+  border-radius: inherit;
+  animation: fadeInOut 3s ease-in-out;
+  pointer-events: none;
+  z-index: 10;
+}
+
+
 .custom-marker {
   background: transparent !important;
   border: none !important;

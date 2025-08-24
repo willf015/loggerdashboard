@@ -65,6 +65,17 @@ const formatTimeSince = (timestamp: string): string => {
 };
 
 
+// Global singleton to prevent multiple fetch operations
+let globalFetchManager: {
+  lastFetchTime: number;
+  fetchInProgress: boolean;
+  intervalId: NodeJS.Timeout | null;
+} = {
+  lastFetchTime: 0,
+  fetchInProgress: false,
+  intervalId: null
+};
+
 export default function Index() {
   const navigate = useNavigate();
   const [logs, setLogs] = useState<LogEntry[]>([]);
@@ -75,7 +86,6 @@ export default function Index() {
   const [reportedUnits, setReportedUnits] = useState<Map<string, UnitStatus>>(new Map());
   const [connectionStatus, setConnectionStatus] = useState<'connected' | 'reconnecting' | 'error'>('connected');
   const [activeView, setActiveView] = useState<'dashboard' | 'map' | 'config'>('dashboard');
-  const [currentTime, setCurrentTime] = useState(Date.now()); // For live timer updates
   const [dashboardConfig, setDashboardConfig] = useState<DashboardConfig>(DEFAULT_DASHBOARD_CONFIG);
   const [isCompressedView, setIsCompressedView] = useState(false);
   const { isDarkMode, toggleDarkMode } = useDarkModeContext();
@@ -95,8 +105,6 @@ export default function Index() {
     }
   }, []);
 
-  const intervalRef = useRef<NodeJS.Timeout | null>(null);
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
   const errorTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const lastErrorTimeRef = useRef<number>(0);
@@ -114,6 +122,27 @@ export default function Index() {
 
   // Fetch logs and process units
   const fetchLogs = useCallback(async () => {
+    console.log("🚀 [FETCH TRIGGERED]", new Date().toLocaleTimeString(), "- Auto-refresh:", isAutoRefreshActive);
+
+    // Global singleton pattern: prevent concurrent fetches across all instances
+    if (globalFetchManager.fetchInProgress) {
+      console.log('🔄 [CONCURRENT FETCH] Global fetch already in progress, skipping duplicate call');
+      return;
+    }
+
+    // Light debouncing: prevent multiple rapid calls (minimum 3 seconds between calls)
+    const now = Date.now();
+    if (now - globalFetchManager.lastFetchTime < 3000) {
+      const remaining = Math.round((3000 - (now - globalFetchManager.lastFetchTime)) / 1000);
+      console.log('🔄 [DEBOUNCED]', new Date().toLocaleTimeString(), '- Too soon since last call, waiting', remaining + 's more');
+      return;
+    }
+
+    const fetchStartTime = performance.now();
+
+    globalFetchManager.fetchInProgress = true;
+    globalFetchManager.lastFetchTime = now;
+
     // Cancel any existing request with a proper reason
     if (controllerRef.current && !controllerRef.current.signal.aborted) {
       controllerRef.current.abort(new Error('Superseded by new request'));
@@ -123,27 +152,35 @@ export default function Index() {
     setError(null);
     setConnectionStatus('reconnecting');
 
+    console.log("⏱️ [TIMING] Fetch setup completed in", Math.round(performance.now() - fetchStartTime), "ms");
+
     let timeoutId: NodeJS.Timeout | null = null;
     const controller = new AbortController();
     controllerRef.current = controller;
 
     try {
       // Add timeout to the fetch request with better error handling
+      // Reasonable timeout now that backend fallback is faster (2s + processing)
       timeoutId = setTimeout(() => {
         console.log('⏰ Fetch timeout reached, aborting request...');
         if (!controller.signal.aborted) {
-          controller.abort(new Error('Request timeout after 5 seconds'));
+          controller.abort(new Error('Request timeout after 6 seconds'));
         }
-      }, 5000); // 5 second timeout
+      }, 6000); // 6 second timeout to allow backend fallback
 
-      console.log("🌐 Attempting to fetch from /api/external-logs...");
+      console.log("🌐 [FETCH START]", new Date().toLocaleTimeString(), "- Attempting to fetch from /api/external-logs...");
+
+      // Skip health check in development to reduce delays - main request has proper fallback logic
+
       const response = await fetch("/api/external-logs", {
         signal: controller.signal,
         headers: {
           'Accept': 'application/json',
-        }
+        },
+        // Add cache control to prevent stale responses during development
+        cache: 'no-cache'
       });
-      console.log("✅ Fetch response received:", response.status, response.statusText);
+      console.log("✅ [FETCH COMPLETE]", new Date().toLocaleTimeString(), "- Response:", response.status, response.statusText);
 
       // Clear timeout on successful response
       if (timeoutId) {
@@ -163,11 +200,29 @@ export default function Index() {
 
       const data = await response.json();
       const allLogs = Array.isArray(data) ? data : [];
+
+      console.log("📦 [DATA RECEIVED]", new Date().toLocaleTimeString(), "- Real logs count:", allLogs.length);
+
+      // Show sample of latest real logs for debugging
+      if (allLogs.length > 0) {
+        const latestLogs = allLogs
+          .sort((a, b) => new Date(b.server_received_at || b.time).getTime() - new Date(a.server_received_at || a.time).getTime())
+          .slice(0, 5);
+        console.log("🔍 [LATEST 5 REAL LOGS]", new Date().toLocaleTimeString());
+        latestLogs.forEach((log, i) => {
+          console.log(`  ${i+1}. ${log.server_received_at || log.time} | Unit: ${log.origin?.id} | Type: ${log.msg?.type_} | Data:`, log.msg);
+        });
+      } else {
+        console.log("📭 [NO DATA] Flask server not providing any logs");
+      }
+
       setLogs(allLogs);
 
       // Process units (only equipment units)
       const unitMap = new Map<string, UnitStatus>();
       const unitMessageCounts = new Map<string, number>();
+
+      console.log("📊 [PROCESSING START]", new Date().toLocaleTimeString(), "- Processing", allLogs.length, "log entries...");
 
       // First pass: count all messages per unit
       allLogs.forEach(log => {
@@ -204,7 +259,34 @@ export default function Index() {
         }
       });
 
-      console.log("📊 Dashboard: Processed", allLogs.length, "logs and found", unitMap.size, "equipment units:", Array.from(unitMap.keys()));
+      // Track what units are new or updated
+      const previousUnits = reportedUnits;
+      const newUnits: string[] = [];
+      const updatedUnits: string[] = [];
+
+      unitMap.forEach((unit, unitId) => {
+        const previous = previousUnits.get(unitId);
+        if (!previous) {
+          newUnits.push(unitId);
+        } else if (unit.lastServerTime !== previous.lastServerTime || unit.messageCount !== previous.messageCount) {
+          updatedUnits.push(unitId);
+          console.log(`🔄 [UNIT UPDATE] ${unitId}:`, {
+            prevTime: previous.lastServerTime,
+            newTime: unit.lastServerTime,
+            prevCount: previous.messageCount,
+            newCount: unit.messageCount,
+            timeDiff: new Date(unit.lastServerTime).getTime() - new Date(previous.lastServerTime).getTime()
+          });
+        }
+      });
+
+      console.log("📊 [PROCESSING COMPLETE]", new Date().toLocaleTimeString(), "- Processed", allLogs.length, "logs");
+      console.log("📈 [UNIT SUMMARY]", {
+        total: unitMap.size,
+        units: Array.from(unitMap.keys()),
+        new: newUnits,
+        updated: updatedUnits
+      });
 
       // Only update state if component is still mounted
       if (mountedRef.current) {
@@ -212,8 +294,17 @@ export default function Index() {
         setLastUpdate(new Date());
         setConnectionStatus('connected');
 
-        // Clear any existing errors on successful connection
-        setError(null);
+        console.log("✅ [STATE UPDATE]", new Date().toLocaleTimeString(), "- Updated dashboard with", unitMap.size, "units");
+        console.log("⏱️ [TIMING] Complete fetch cycle took", Math.round(performance.now() - fetchStartTime), "ms");
+
+        // Show status based on actual data availability
+        if (allLogs.length === 0) {
+          setError("No real data available - Flask server required. Start with: python3 flask_server.py");
+        } else {
+          // Clear any existing errors on successful real connection
+          setError(null);
+        }
+
         if (errorTimeoutRef.current) {
           clearTimeout(errorTimeoutRef.current);
           errorTimeoutRef.current = null;
@@ -226,7 +317,11 @@ export default function Index() {
       }
 
     } catch (err) {
-      console.error("Error fetching logs:", err);
+      // In development, many fetch errors are due to hot-reload - suppress them
+      const isDevelopment = import.meta.env.DEV;
+
+      // Always log for debugging but don't necessarily show user errors in dev
+      console.log("Fetch attempt result:", err);
 
       // Ensure timeout is cleaned up
       if (timeoutId) {
@@ -235,6 +330,7 @@ export default function Index() {
       }
 
       let errorMessage = "Unknown error occurred";
+      let shouldShowError = true;
 
       if (err instanceof Error) {
         if (err.name === 'AbortError') {
@@ -242,7 +338,7 @@ export default function Index() {
           const abortReason = controller.signal.reason;
           if (abortReason instanceof Error && abortReason.message.includes('timeout')) {
             // Only show timeout errors if they persist
-            errorMessage = "Connection timeout: The log server is taking too long to respond.";
+            errorMessage = "Connection timeout (6s): Flask server may not be running. Try starting it with 'python3 flask_server.py'";
           } else if (abortReason instanceof Error && (abortReason.message.includes('Superseded') || abortReason.message.includes('Component unmounted'))) {
             // Don't show error for superseded requests or component unmounting
             if (mountedRef.current) {
@@ -256,8 +352,17 @@ export default function Index() {
             }
             return;
           }
-        } else if (err.message.includes('Failed to fetch')) {
-          errorMessage = "Connection failed: Unable to reach the log server.";
+        } else if (err.message.includes('Failed to fetch') || err.message.includes('NetworkError') || err.message.includes('TypeError')) {
+          // In development, these are almost always hot-reload related
+          if (isDevelopment) {
+            console.log('🔄 Development fetch error (likely hot-reload), suppressing user notification');
+            if (mountedRef.current) {
+              setConnectionStatus('reconnecting');
+            }
+            return; // Don't show error in development
+          } else {
+            errorMessage = "Connection failed: Unable to reach the log server.";
+          }
         } else {
           errorMessage = err.message;
         }
@@ -294,6 +399,9 @@ export default function Index() {
         controllerRef.current = null;
       }
     } finally {
+      // Always reset the global fetch in progress flag
+      globalFetchManager.fetchInProgress = false;
+
       if (mountedRef.current) {
         setLoading(false);
       }
@@ -326,29 +434,50 @@ export default function Index() {
     fetchLogs();
   };
 
-  // Initial load
+  // Initial load with small delay to avoid race conditions
   useEffect(() => {
-    fetchLogs();
-  }, []);
+    const timer = setTimeout(() => {
+      if (mountedRef.current) {
+        fetchLogs();
+      }
+    }, 100); // Small delay to ensure component is fully mounted
 
-  // Auto-refresh setup (separate from initial load to prevent re-renders)
+    return () => clearTimeout(timer);
+  }, []); // Empty dependency - fetchLogs is stable with useCallback
+
+  // Auto-refresh setup with global interval management
   useEffect(() => {
     if (isAutoRefreshActive) {
-      // Use a consistent interval to prevent excessive re-renders
-      intervalRef.current = setInterval(fetchLogs, 60000); // 1 minute
+      // Clear any existing global interval first
+      if (globalFetchManager.intervalId) {
+        clearInterval(globalFetchManager.intervalId);
+        globalFetchManager.intervalId = null;
+      }
+
+      // Use very frequent polling for real-time monitoring and testing
+      const isDevelopment = import.meta.env.DEV;
+      const interval = isDevelopment ? 5000 : 30000; // 5 seconds in dev, 30 seconds in prod
+
+      console.log(`⏰ [AUTO-REFRESH SETUP]`, new Date().toLocaleTimeString(), `- Setting up interval: ${interval / 1000}s (${isDevelopment ? 'development' : 'production'} mode)`);
+      globalFetchManager.intervalId = setInterval(() => {
+        console.log(`⏰ [AUTO-REFRESH TRIGGERED]`, new Date().toLocaleTimeString(), "- Interval tick, calling fetchLogs");
+        fetchLogs();
+      }, interval);
     } else {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
+      if (globalFetchManager.intervalId) {
+        console.log(`⏰ [AUTO-REFRESH STOPPED]`, new Date().toLocaleTimeString(), "- Clearing interval");
+        clearInterval(globalFetchManager.intervalId);
+        globalFetchManager.intervalId = null;
       }
     }
 
     return () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
+      if (globalFetchManager.intervalId) {
+        clearInterval(globalFetchManager.intervalId);
+        globalFetchManager.intervalId = null;
       }
     };
-  }, [isAutoRefreshActive]); // Only depend on auto-refresh state, not connection status
+  }, [isAutoRefreshActive]); // Only depend on auto-refresh state - fetchLogs is stable
 
   // Component cleanup
   useEffect(() => {
@@ -367,20 +496,6 @@ export default function Index() {
     };
   }, []);
 
-  // Timer for live "time since" updates
-  useEffect(() => {
-    timerRef.current = setInterval(() => {
-      if (mountedRef.current) {
-        setCurrentTime(Date.now());
-      }
-    }, 1000); // Update every second
-
-    return () => {
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
-      }
-    };
-  }, []);
 
   // Load dashboard configuration from localStorage
   useEffect(() => {
@@ -465,6 +580,19 @@ export default function Index() {
             </button>
 
             <button
+              onClick={() => navigate('/all-logs')}
+              className="relative group/item w-full"
+            >
+              <div className="flex items-center space-x-3 p-3 rounded-lg text-sm font-medium transition-colors justify-center group-hover:justify-start text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100">
+                <FileText className="w-5 h-5 flex-shrink-0" />
+                <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap overflow-hidden">All Logs</span>
+              </div>
+              <div className="absolute left-full top-0 ml-2 px-2 py-1 bg-gray-800 dark:bg-gray-900 text-white text-xs rounded opacity-0 group-hover/item:opacity-0 group/item:hover:opacity-100 group-hover:opacity-0 pointer-events-none z-50 transition-opacity whitespace-nowrap">
+                All Logs
+              </div>
+            </button>
+
+            <button
               onClick={() => setActiveView('config')}
               className="relative group/item w-full"
             >
@@ -478,19 +606,6 @@ export default function Index() {
               </div>
               <div className="absolute left-full top-0 ml-2 px-2 py-1 bg-gray-800 dark:bg-gray-900 text-white text-xs rounded opacity-0 group-hover/item:opacity-0 group/item:hover:opacity-100 group-hover:opacity-0 pointer-events-none z-50 transition-opacity whitespace-nowrap">
                 System Config
-              </div>
-            </button>
-
-            <button
-              onClick={() => navigate('/all-logs')}
-              className="relative group/item w-full"
-            >
-              <div className="flex items-center space-x-3 p-3 rounded-lg text-sm font-medium transition-colors justify-center group-hover:justify-start text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100">
-                <FileText className="w-5 h-5 flex-shrink-0" />
-                <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap overflow-hidden">All Logs</span>
-              </div>
-              <div className="absolute left-full top-0 ml-2 px-2 py-1 bg-gray-800 dark:bg-gray-900 text-white text-xs rounded opacity-0 group-hover/item:opacity-0 group/item:hover:opacity-100 group-hover:opacity-0 pointer-events-none z-50 transition-opacity whitespace-nowrap">
-                All Logs
               </div>
             </button>
           </div>
@@ -527,7 +642,7 @@ export default function Index() {
         {/* Top Header */}
         <div className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm border-b border-slate-200/60 dark:border-slate-700/60 px-6 py-4">
           <div className="flex items-center justify-end space-x-4">
-            {/* Auto-refresh indicator */}
+            {/* Auto-refresh indicator and manual refresh */}
             <div className="flex items-center space-x-2">
               <div className={`w-2 h-2 rounded-full ${isAutoRefreshActive ? 'bg-green-500 animate-pulse' : 'bg-gray-400'}`}></div>
               <RefreshCw className={`w-4 h-4 text-slate-400 ${loading ? 'animate-spin' : ''}`} />
@@ -538,6 +653,16 @@ export default function Index() {
                 className="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
               >
                 Auto-refresh: 5s {isAutoRefreshActive ? '(Active)' : '(Paused)'}
+              </Button>
+              <Button
+                onClick={() => fetchLogs()}
+                variant="outline"
+                size="sm"
+                disabled={loading}
+                className="flex items-center space-x-1"
+              >
+                <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
+                <span>Refresh Now</span>
               </Button>
             </div>
 
@@ -575,7 +700,6 @@ export default function Index() {
               error={error}
               reportedUnits={reportedUnits}
               logs={logs}
-              currentTime={currentTime}
               dashboardConfig={dashboardConfig}
               isCompressedView={isCompressedView}
               onUnitClick={handleUnitClick}
