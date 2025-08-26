@@ -57,7 +57,7 @@ RUN mkdir -p /app/logs && \
 USER nextjs
 
 # Expose ports
-EXPOSE 8080 9000
+EXPOSE 8080 8090
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
@@ -95,7 +95,7 @@ RUN addgroup -g 1001 -S nodejs && \
 USER nextjs
 
 # Expose ports
-EXPOSE 8080 9000
+EXPOSE 8080 8090
 
 # Development command
 CMD ["npm", "run", "dev"]

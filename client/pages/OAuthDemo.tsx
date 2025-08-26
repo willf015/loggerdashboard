@@ -20,7 +20,7 @@ export default function OAuthDemo() {
   const defaultCredentials = {
     clientId: 'tide-dashboard',
     clientSecret: 'tide-dashboard-secret-2024',
-    tokenEndpoint: 'http://localhost:9000/oauth/token'
+    tokenEndpoint: 'http://localhost:8090/oauth/token'
   };
 
   const [credentials, setCredentials] = useState(defaultCredentials);
@@ -140,7 +140,7 @@ export default function OAuthDemo() {
                   <Alert>
                     <AlertCircle className="h-4 w-4" />
                     <AlertDescription>
-                      These are the default credentials from your OAuth server running on port 9000.
+                      These are the default credentials from your OAuth server running on port 8090.
                       You can modify them if needed.
                     </AlertDescription>
                   </Alert>
@@ -307,7 +307,7 @@ export default function OAuthDemo() {
                 <div className="space-y-2">
                   <Label>Server URL</Label>
                   <div className="p-2 bg-muted rounded text-sm font-mono">
-                    http://localhost:9000
+                    http://localhost:8090
                   </div>
                 </div>
                 <div className="space-y-2">

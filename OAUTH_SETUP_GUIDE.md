@@ -24,8 +24,8 @@ npm run dev
 
 ### 3. Access Applications
 - **Main App**: http://localhost:8080
-- **OAuth Server**: http://localhost:9000
-- **Management Interface**: http://localhost:9000/manage
+- **OAuth Server**: http://localhost:8090
+- **Management Interface**: http://localhost:8090/manage
 
 ## 🔑 Your OAuth Credentials
 
@@ -33,7 +33,7 @@ npm run dev
 - **Client ID**: `tide-dashboard`
 - **Client Secret**: `tide-dashboard-secret-2024`
 - **Server**: `tide-oauth-server`
-- **Token Endpoint**: `http://localhost:9000/oauth/token`
+- **Token Endpoint**: `http://localhost:8090/oauth/token`
 
 ### How to Login
 1. Go to http://localhost:8080
@@ -51,7 +51,7 @@ npm run dev
 # OAuth Configuration - Local
 OAUTH_CLIENT_ID=tide-dashboard
 OAUTH_CLIENT_SECRET=tide-dashboard-secret-2024
-OAUTH_TOKEN_ENDPOINT=http://localhost:9000/oauth/token
+OAUTH_TOKEN_ENDPOINT=http://localhost:8090/oauth/token
 OAUTH_SCOPE=read,write,admin
 ```
 
@@ -67,7 +67,7 @@ OAUTH_SCOPE=read,write,admin
 ## 🛠️ Managing OAuth Clients
 
 ### Web Interface (Recommended)
-1. Go to http://localhost:9000/manage
+1. Go to http://localhost:8090/manage
 2. View server information and existing clients
 3. Create new OAuth clients with custom scopes
 4. Copy client credentials for your applications
@@ -76,12 +76,12 @@ OAUTH_SCOPE=read,write,admin
 Create new clients programmatically:
 ```bash
 # Get access token
-curl -X POST http://localhost:9000/oauth/token \
+curl -X POST http://localhost:8090/oauth/token \
   -H "Content-Type: application/x-www-form-urlencoded" \
   -d "grant_type=client_credentials&client_id=tide-dashboard&client_secret=tide-dashboard-secret-2024&scope=admin"
 
 # Create new client
-curl -X POST http://localhost:9000/clients \
+curl -X POST http://localhost:8090/clients \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -d '{"name":"My Mobile App","scopes":["read","profile"],"metadata":{"description":"Mobile application client"}}'
@@ -179,7 +179,7 @@ curl -X POST http://localhost:9000/clients \
 
 ### 1. Test Token Generation
 ```bash
-curl -X POST http://localhost:9000/oauth/token \
+curl -X POST http://localhost:8090/oauth/token \
   -H "Content-Type: application/x-www-form-urlencoded" \
   -d "grant_type=client_credentials&client_id=tide-dashboard&client_secret=tide-dashboard-secret-2024"
 ```
@@ -196,7 +196,7 @@ Expected response:
 
 ### 2. Test Token Validation
 ```bash
-curl -X POST http://localhost:9000/oauth/introspect \
+curl -X POST http://localhost:8090/oauth/introspect \
   -H "Content-Type: application/x-www-form-urlencoded" \
   -d "token=YOUR_ACCESS_TOKEN&client_id=tide-dashboard&client_secret=tide-dashboard-secret-2024"
 ```
@@ -209,7 +209,7 @@ curl -X POST http://localhost:9000/oauth/introspect \
 ## 📊 Monitoring & Maintenance
 
 ### Health Checks
-- OAuth Server: http://localhost:9000/health
+- OAuth Server: http://localhost:8090/health
 - Main App: http://localhost:8080 (should show login/dashboard)
 
 ### Logs
@@ -229,7 +229,7 @@ Monitor for:
 
 #### OAuth Login Fails
 1. Check client credentials in both applications
-2. Verify OAuth server is running on port 9000
+2. Verify OAuth server is running on port 8090
 3. Check CORS configuration
 4. Review browser console for errors
 
@@ -279,4 +279,4 @@ CORS_ORIGIN=http://localhost:8080
 - [OAuth 2.0 RFC 6749](https://tools.ietf.org/html/rfc6749)
 - [OAuth 2.0 Security Best Practices](https://tools.ietf.org/html/draft-ietf-oauth-security-topics)
 - [Deployment Guide](oauth-server/DEPLOYMENT.md)
-- [Management Interface](http://localhost:9000/manage)
+- [Management Interface](http://localhost:8090/manage)

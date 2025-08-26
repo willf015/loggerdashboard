@@ -3,7 +3,7 @@
 # OAuth Server Testing Script
 # Tests OAuth endpoints using curl commands
 
-BASE_URL="http://localhost:9000"
+BASE_URL="http://localhost:8090"
 CLIENT_ID="tide-dashboard"
 CLIENT_SECRET="tide-dashboard-secret-2024"
 
@@ -116,7 +116,7 @@ else
     echo -e "${BLUE}🔧 Troubleshooting:${NC}"
     echo "   • Ensure OAuth server is running: npm run oauth-server:dev"
     echo "   • Check environment variables in oauth-server/.env"
-    echo "   • Verify port 9000 is available"
+    echo "   • Verify port 8090 is available"
     echo "   • Review server logs for errors"
     echo ""
 fi

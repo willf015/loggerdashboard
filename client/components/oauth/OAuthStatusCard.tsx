@@ -19,7 +19,7 @@ export function OAuthStatusCard() {
           </Badge>
         </CardTitle>
         <CardDescription className="text-blue-700 dark:text-blue-300 text-sm">
-          Your OAuth authentication server is running on port 9000
+          Your OAuth authentication server is running on port 8090
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -65,7 +65,7 @@ export function OAuthStatusCard() {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => window.open('http://localhost:9000', '_blank')}
+            onClick={() => window.open('http://localhost:8090', '_blank')}
           >
             <ExternalLink className="h-3 w-3" />
           </Button>

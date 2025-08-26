@@ -17,7 +17,7 @@ export function OAuthIntro() {
           </Badge>
         </CardTitle>
         <CardDescription className="text-blue-700 dark:text-blue-300">
-          Your OAuth server is running on port 9000 with client credentials configured.
+          Your OAuth server is running on port 8090 with client credentials configured.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -28,7 +28,7 @@ export function OAuthIntro() {
               <div className="flex items-center justify-between p-2 bg-white/60 dark:bg-gray-800/60 rounded">
                 <span className="text-sm">OAuth Server</span>
                 <a 
-                  href="http://localhost:9000" 
+                  href="http://localhost:8090" 
                   target="_blank" 
                   rel="noopener noreferrer"
                   className="text-blue-600 hover:text-blue-700 dark:text-blue-400"
@@ -39,7 +39,7 @@ export function OAuthIntro() {
               <div className="flex items-center justify-between p-2 bg-white/60 dark:bg-gray-800/60 rounded">
                 <span className="text-sm">Health Check</span>
                 <a 
-                  href="http://localhost:9000/health" 
+                  href="http://localhost:8090/health" 
                   target="_blank" 
                   rel="noopener noreferrer"
                   className="text-blue-600 hover:text-blue-700 dark:text-blue-400"
@@ -50,7 +50,7 @@ export function OAuthIntro() {
               <div className="flex items-center justify-between p-2 bg-white/60 dark:bg-gray-800/60 rounded">
                 <span className="text-sm">Client Management</span>
                 <a 
-                  href="http://localhost:9000/clients" 
+                  href="http://localhost:8090/clients" 
                   target="_blank" 
                   rel="noopener noreferrer"
                   className="text-blue-600 hover:text-blue-700 dark:text-blue-400"

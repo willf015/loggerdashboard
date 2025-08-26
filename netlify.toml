@@ -86,7 +86,7 @@
   
 [context.dev.environment]
   NODE_ENV = "development"
-  OAUTH_TOKEN_ENDPOINT = "http://localhost:9000/oauth/token"
+  OAUTH_TOKEN_ENDPOINT = "http://localhost:8090/oauth/token"
 
 # Branch Deploy Context
 [context.branch-deploy]

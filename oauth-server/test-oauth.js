@@ -8,7 +8,7 @@
 import fetch from 'node-fetch';
 import { performance } from 'perf_hooks';
 
-const BASE_URL = 'http://localhost:9000';
+const BASE_URL = 'http://localhost:8090';
 const TEST_CLIENT_ID = 'tide-dashboard';
 const TEST_CLIENT_SECRET = 'tide-dashboard-secret-2024';
 
@@ -308,7 +308,7 @@ class OAuthTester {
       console.log('\n🎉 All tests passed! Your OAuth server is working correctly.');
       console.log('\n🔗 Next steps:');
       console.log('   • Test OAuth login at: http://localhost:8080');
-      console.log('   • Manage clients at: http://localhost:9000/manage');
+      console.log('   • Manage clients at: http://localhost:8090/manage');
       console.log('   • Review deployment guide: oauth-server/DEPLOYMENT.md');
     } else {
       console.log('\n⚠️  Some tests failed. Please review the errors above.');
