@@ -28,6 +28,7 @@ import {
 import { useDarkModeContext } from '@/contexts/DarkModeContext';
 import { DashboardConfig, DEFAULT_DASHBOARD_CONFIG, UnitGroupConfig } from '@/types/dashboard-config';
 import { ChangePassword } from '@/components/auth/ChangePassword';
+import { authenticatedGet, handleApiResponse } from '@/lib/api';
 
 // Helper functions to convert Tailwind classes to actual colors for preview
 const getColorFromClass = (className: string): string => {
@@ -165,11 +166,9 @@ export default function Settings() {
   const fetchLogs = async () => {
     setLoadingLogs(true);
     try {
-      const response = await fetch("/api/external-logs");
-      if (response.ok) {
-        const data = await response.json();
-        setLogs(Array.isArray(data) ? data : []);
-      }
+      const response = await authenticatedGet("/api/external-logs");
+      const data = await handleApiResponse<any[]>(response);
+      setLogs(Array.isArray(data) ? data : []);
     } catch (error) {
       console.error('Failed to fetch logs:', error);
     } finally {

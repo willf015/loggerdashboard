@@ -14,6 +14,7 @@ import { useDarkModeContext } from '@/contexts/DarkModeContext';
 import { UnitSystemSettings, UnitIPConfig } from '@/components/unit/UnitSystemSettings';
 import { DashboardConfig, DEFAULT_DASHBOARD_CONFIG, calculateBatteryPercentage } from '@/types/dashboard-config';
 import { LogEntry as ImportedLogEntry, SearchQuery } from '@/lib/log-search';
+import { authenticatedGet, handleApiResponse } from '@/lib/api';
 
 // GPS Override interface (local to this file for timezone purposes)
 interface UnitGPSOverride {
@@ -367,13 +368,8 @@ export default function UnitDetail() {
     setError(null);
 
     try {
-      const response = await fetch("/api/external-logs");
-
-      if (!response.ok) {
-        throw new Error(`Error fetching logs: ${response.status} ${response.statusText}`);
-      }
-
-      const data = await response.json();
+      const response = await authenticatedGet("/api/external-logs");
+      const data = await handleApiResponse<any[]>(response);
       const allLogs = Array.isArray(data) ? data : [];
       setLogs(allLogs);
 
