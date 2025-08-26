@@ -1,0 +1,92 @@
+{
+  "version": 2,
+  "name": "tide-dashboard-oauth",
+  "builds": [
+    {
+      "src": "dist/server/node-build.mjs",
+      "use": "@vercel/node"
+    },
+    {
+      "src": "oauth-server/index.js",
+      "use": "@vercel/node"
+    },
+    {
+      "src": "dist/spa/**",
+      "use": "@vercel/static"
+    }
+  ],
+  "routes": [
+    {
+      "src": "/oauth/(.*)",
+      "dest": "/oauth-server/index.js"
+    },
+    {
+      "src": "/clients/(.*)",
+      "dest": "/oauth-server/index.js"
+    },
+    {
+      "src": "/health",
+      "dest": "/oauth-server/index.js"
+    },
+    {
+      "src": "/manage/(.*)",
+      "dest": "/oauth-server/index.js"
+    },
+    {
+      "src": "/.well-known/oauth-authorization-server",
+      "dest": "/oauth-server/index.js"
+    },
+    {
+      "src": "/api/(.*)",
+      "dest": "/dist/server/node-build.mjs"
+    },
+    {
+      "src": "/(.*)",
+      "dest": "/dist/spa/$1"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/oauth/(.*)",
+      "headers": [
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        },
+        {
+          "key": "Access-Control-Allow-Methods", 
+          "value": "GET, POST, PUT, DELETE, OPTIONS"
+        },
+        {
+          "key": "Access-Control-Allow-Headers",
+          "value": "Content-Type, Authorization, X-Requested-With"
+        }
+      ]
+    },
+    {
+      "source": "/clients/(.*)",
+      "headers": [
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        },
+        {
+          "key": "Access-Control-Allow-Methods",
+          "value": "GET, POST, PUT, DELETE, OPTIONS"
+        },
+        {
+          "key": "Access-Control-Allow-Headers", 
+          "value": "Content-Type, Authorization, X-Requested-With"
+        }
+      ]
+    }
+  ],
+  "env": {
+    "NODE_ENV": "production"
+  },
+  "functions": {
+    "oauth-server/index.js": {
+      "includeFiles": "oauth-server/**"
+    }
+  }
+}

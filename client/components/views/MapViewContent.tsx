@@ -6,6 +6,7 @@ import { MapContainer, TileLayer, Marker, Popup, Polyline } from 'react-leaflet'
 import { RefreshCw, Loader2, AlertCircle } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { useAuth } from '@/hooks/useAuth';
 import type { UnitGPSOverride } from '@/components/unit/UnitSystemSettings';
 
 // Fix for default markers in react-leaflet
@@ -57,6 +58,7 @@ interface UnitGPSData {
 const CHARLESTON_CENTER: [number, number] = [32.7767, -79.9311];
 
 export default function MapViewContent() {
+  const { user } = useAuth();
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [unitsGPSData, setUnitsGPSData] = useState<UnitGPSData[]>([]);
   const [loading, setLoading] = useState(true);
@@ -68,6 +70,11 @@ export default function MapViewContent() {
   // Refs for cleanup and error handling
   const mountedRef = useRef(true);
   const controllerRef = useRef<AbortController | null>(null);
+
+  // Helper function to get auth token for API calls
+  const getAuthToken = () => {
+    return localStorage.getItem('auth_token');
+  };
 
   // Helper functions
   const getUnitType = (unitId: string): 'buoy' | 'shore-station' => {
@@ -259,7 +266,7 @@ export default function MapViewContent() {
       }
     });
 
-    console.log(`📍 Total units with GPS data: ${result.length}`, result.map(u => `${u.unitId}${u.hasOverride ? '🔧' : ''}`));
+    console.log(`���� Total units with GPS data: ${result.length}`, result.map(u => `${u.unitId}${u.hasOverride ? '🔧' : ''}`));
     return result;
   }, [gpsOverrides]);
 
@@ -290,10 +297,12 @@ export default function MapViewContent() {
         controller.abort('Request timeout');
       }, 10000); // 10 second timeout
 
+      const token = getAuthToken();
       const response = await fetch("/api/external-logs", {
         signal: controller.signal,
         headers: {
           'Accept': 'application/json',
+          'Authorization': `Bearer ${token}`,
         }
       });
 
@@ -335,7 +344,7 @@ export default function MapViewContent() {
       }
 
     } catch (err) {
-      console.error("❌ Map View: Error fetching logs:", err);
+      console.error("��� Map View: Error fetching logs:", err);
 
       // Ensure timeout is cleaned up
       if (timeoutId) {

@@ -22,10 +22,12 @@ import {
   MessageSquare,
   Copy,
   Check,
-  RefreshCw
+  RefreshCw,
+  Lock
 } from 'lucide-react';
 import { useDarkModeContext } from '@/contexts/DarkModeContext';
 import { DashboardConfig, DEFAULT_DASHBOARD_CONFIG, UnitGroupConfig } from '@/types/dashboard-config';
+import { ChangePassword } from '@/components/auth/ChangePassword';
 
 // Helper functions to convert Tailwind classes to actual colors for preview
 const getColorFromClass = (className: string): string => {
@@ -58,7 +60,11 @@ const getColorFromClass = (className: string): string => {
 export default function Settings() {
   const { isDarkMode, toggleDarkMode } = useDarkModeContext();
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState('general');
+
+  // Get tab from URL parameter
+  const urlParams = new URLSearchParams(window.location.search);
+  const tabFromUrl = urlParams.get('tab');
+  const [activeTab, setActiveTab] = useState(tabFromUrl || 'general');
   const [dashboardConfig, setDashboardConfig] = useState<DashboardConfig>(DEFAULT_DASHBOARD_CONFIG);
   const [logs, setLogs] = useState<any[]>([]);
   const [loadingLogs, setLoadingLogs] = useState(false);
@@ -210,10 +216,14 @@ export default function Settings() {
       {/* Main Content */}
       <div className="max-w-5xl mx-auto px-4 py-4">
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-3">
-          <TabsList className="grid w-auto grid-cols-4 h-8">
+          <TabsList className="grid w-auto grid-cols-5 h-8">
             <TabsTrigger value="general" className="text-xs px-3">
               <SettingsIcon className="w-3 h-3 mr-1" />
               General
+            </TabsTrigger>
+            <TabsTrigger value="security" className="text-xs px-3">
+              <Lock className="w-3 h-3 mr-1" />
+              Security
             </TabsTrigger>
             <TabsTrigger value="groups" className="text-xs px-3">
               <Users className="w-3 h-3 mr-1" />
@@ -270,6 +280,18 @@ export default function Settings() {
               </div>
             </Card>
 
+          </TabsContent>
+
+          {/* Security Tab */}
+          <TabsContent value="security" className="space-y-3">
+            <div>
+              <h3 className="text-base font-semibold">Account Security</h3>
+              <p className="text-xs text-muted-foreground">Manage your account password and security settings</p>
+            </div>
+
+            <div className="flex justify-center">
+              <ChangePassword />
+            </div>
           </TabsContent>
 
           {/* Unit Groups Tab */}

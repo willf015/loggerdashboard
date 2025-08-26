@@ -1,15 +1,110 @@
+# Netlify Configuration for TIDE Dashboard with OAuth Server
+# This configuration supports deploying both the main app and OAuth server
+
 [build]
-  command = "npm run build:client"
-  functions = "netlify/functions"
+  # Main application build
+  command = "npm run build"
   publish = "dist/spa"
+  functions = "netlify/functions"
 
-
-[functions]
-  external_node_modules = ["express"]
-  node_bundler = "esbuild"
+[build.environment]
+  # Node.js version
+  NODE_VERSION = "18"
   
+  # Build optimization
+  NPM_FLAGS = "--legacy-peer-deps"
+
+# OAuth Server Function Configuration
+[[functions]]
+  path = "oauth-server/"
+  included_files = ["src/**", "public/**", "*.js", "package.json"]
+
+# Main Application Redirects
 [[redirects]]
-  force = true
   from = "/api/*"
-  status = 200
   to = "/.netlify/functions/api/:splat"
+  status = 200
+
+# OAuth Server Redirects (for serverless deployment)
+[[redirects]]
+  from = "/oauth/*"
+  to = "/.netlify/functions/oauth-server/:splat"
+  status = 200
+
+[[redirects]]
+  from = "/clients/*"
+  to = "/.netlify/functions/oauth-server/clients/:splat"
+  status = 200
+
+[[redirects]]
+  from = "/health"
+  to = "/.netlify/functions/oauth-server/health"
+  status = 200
+
+[[redirects]]
+  from = "/manage/*"
+  to = "/.netlify/functions/oauth-server/manage/:splat"
+  status = 200
+
+[[redirects]]
+  from = "/.well-known/oauth-authorization-server"
+  to = "/.netlify/functions/oauth-server/.well-known/oauth-authorization-server"
+  status = 200
+
+# SPA Routing - must be last
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+# Headers for security and CORS
+[[headers]]
+  for = "/oauth/*"
+  [headers.values]
+    Access-Control-Allow-Origin = "*"
+    Access-Control-Allow-Methods = "GET, POST, PUT, DELETE, OPTIONS"
+    Access-Control-Allow-Headers = "Content-Type, Authorization, X-Requested-With"
+
+[[headers]]
+  for = "/clients/*"
+  [headers.values]
+    Access-Control-Allow-Origin = "*"
+    Access-Control-Allow-Methods = "GET, POST, PUT, DELETE, OPTIONS"
+    Access-Control-Allow-Headers = "Content-Type, Authorization, X-Requested-With"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-XSS-Protection = "1; mode=block"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+
+# Development Context
+[context.dev]
+  command = "npm run dev"
+  
+[context.dev.environment]
+  NODE_ENV = "development"
+  OAUTH_TOKEN_ENDPOINT = "http://localhost:9000/oauth/token"
+
+# Branch Deploy Context
+[context.branch-deploy]
+  command = "npm run build"
+  
+[context.branch-deploy.environment]
+  NODE_ENV = "staging"
+
+# Production Context
+[context.production]
+  command = "npm run build"
+  
+[context.production.environment]
+  NODE_ENV = "production"
+
+# Deploy Preview Context
+[context.deploy-preview]
+  command = "npm run build"
+  
+[context.deploy-preview.environment]
+  NODE_ENV = "staging"

@@ -1,17 +1,32 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
+import cookieParser from "cookie-parser";
 import { getExternalLogs, clearExternalLogs, checkExternalServerHealth } from "./routes/external-logs";
 import { getSystemConfig, updateSystemConfig } from "./routes/system-config";
 import { getUnitConnection, updateUnitConnection, testUnitConnection } from "./routes/unit-connection";
 import { checkEmailAlerts, testEmailAlert } from "./routes/email-alerts";
+import { login, register, me, logout, listUsers, changePassword } from "./routes/auth";
+import { oauthLogin, getOAuthTokenInfo, refreshOAuthToken } from "./routes/oauth";
+import { authMiddleware } from "./auth/middleware";
+import { initializeDefaultUser } from "./auth/users";
 
 export function createServer() {
+  // Fix OAuth scope issue by removing problematic scope
+  if (process.env.OAUTH_SCOPE === 'read,write,admin') {
+    delete process.env.OAUTH_SCOPE;
+    console.log("🔧 OAuth scope corrected - using default scope");
+  }
+
   console.log("🚀 Creating Express server...");
   const app = express();
 
+  // Initialize default user
+  initializeDefaultUser();
+
   // Middleware
   app.use(cors());
+  app.use(cookieParser());
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
 
@@ -21,24 +36,40 @@ export function createServer() {
     next();
   });
 
+  // Authentication routes (public)
+  app.post("/api/auth/login", login);
+  app.post("/api/auth/register", register);
+  app.post("/api/auth/logout", logout);
 
-  // External logs proxy
-  app.get("/api/external-logs", getExternalLogs);
-  app.post("/api/external-logs/clear", clearExternalLogs);
-  app.get("/api/external-logs/health", checkExternalServerHealth);
+  // OAuth routes (public)
+  app.post("/api/oauth/login", oauthLogin);
+  app.get("/api/oauth/me", getOAuthTokenInfo);
+  app.post("/api/oauth/refresh", refreshOAuthToken);
 
-  // System configuration proxy routes
-  app.get("/api/system-config/:endpoint", getSystemConfig);
-  app.post("/api/system-config/:endpoint", updateSystemConfig);
 
-  // Unit connection management
-  app.get("/api/unit-connection", getUnitConnection);
-  app.post("/api/unit-connection", updateUnitConnection);
-  app.post("/api/unit-connection/test", testUnitConnection);
 
-  // Email alert management
-  app.get("/api/email-alerts/check", checkEmailAlerts);
-  app.post("/api/email-alerts/test", testEmailAlert);
+  // Protected routes require authentication
+  app.get("/api/auth/me", authMiddleware, me);
+  app.post("/api/auth/change-password", authMiddleware, changePassword);
+  app.get("/api/auth/users", authMiddleware, listUsers);
+
+  // External logs proxy (protected)
+  app.get("/api/external-logs", authMiddleware, getExternalLogs);
+  app.post("/api/external-logs/clear", authMiddleware, clearExternalLogs);
+  app.get("/api/external-logs/health", authMiddleware, checkExternalServerHealth);
+
+  // System configuration proxy routes (protected)
+  app.get("/api/system-config/:endpoint", authMiddleware, getSystemConfig);
+  app.post("/api/system-config/:endpoint", authMiddleware, updateSystemConfig);
+
+  // Unit connection management (protected)
+  app.get("/api/unit-connection", authMiddleware, getUnitConnection);
+  app.post("/api/unit-connection", authMiddleware, updateUnitConnection);
+  app.post("/api/unit-connection/test", authMiddleware, testUnitConnection);
+
+  // Email alert management (protected)
+  app.get("/api/email-alerts/check", authMiddleware, checkEmailAlerts);
+  app.post("/api/email-alerts/test", authMiddleware, testEmailAlert);
 
   return app;
 }

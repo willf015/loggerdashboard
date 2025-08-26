@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { IntelligentSearch } from "@/components/ui/intelligent-search";
 import { LogEntry as ImportedLogEntry, SearchQuery } from '@/lib/log-search';
 import { useDarkModeContext } from '@/contexts/DarkModeContext';
+import { authenticatedGet } from '@/lib/api';
 
 // Using LogEntry from log-search utilities
 type LogEntry = ImportedLogEntry;
@@ -133,7 +134,7 @@ export default function AllLogs() {
     try {
       setRefreshing(true);
       
-      const response = await fetch('/api/external-logs');
+      const response = await authenticatedGet('/api/external-logs');
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }

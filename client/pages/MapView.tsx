@@ -8,6 +8,7 @@ import { Link } from 'react-router-dom';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useDarkModeContext } from '@/contexts/DarkModeContext';
+import { authenticatedGet } from '@/lib/api';
 
 // Fix for default markers in react-leaflet
 delete (L.Icon.Default.prototype as any)._getIconUrl;
@@ -115,7 +116,7 @@ export default function MapView() {
     setError(null);
 
     try {
-      const response = await fetch("/api/external-logs");
+      const response = await authenticatedGet("/api/external-logs");
 
       if (!response.ok) {
         if (response.status === 502) {

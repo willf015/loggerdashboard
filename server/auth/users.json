@@ -1,0 +1,11 @@
+{
+  "users": [
+    {
+      "id": "1756226008351",
+      "username": "admin",
+      "passwordHash": "$2b$12$xWlwPMG6eY6kWf1ZYZR5zewhoOIWnCpE.uLC49mNF2c5jQgp8bJwy",
+      "email": "admin@localhost",
+      "createdAt": "2025-08-26T16:33:28.351Z"
+    }
+  ]
+}

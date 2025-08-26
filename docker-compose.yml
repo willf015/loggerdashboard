@@ -1,0 +1,194 @@
+# Docker Compose configuration for TIDE Dashboard with OAuth Server
+# Supports development, staging, and production environments
+
+version: '3.8'
+
+services:
+  # Main TIDE Dashboard Application
+  tide-dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: development
+    container_name: tide-dashboard
+    ports:
+      - "8080:8080"
+    environment:
+      - NODE_ENV=development
+      - PORT=8080
+      - OAUTH_CLIENT_ID=tide-dashboard
+      - OAUTH_CLIENT_SECRET=tide-dashboard-secret-2024
+      - OAUTH_TOKEN_ENDPOINT=http://oauth-server:9000/oauth/token
+      - OAUTH_SCOPE=read,write,admin
+    volumes:
+      - .:/app
+      - /app/node_modules
+      - /app/oauth-server/node_modules
+    depends_on:
+      - oauth-server
+    networks:
+      - tide-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/api/ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # OAuth Server
+  oauth-server:
+    build:
+      context: ./oauth-server
+      dockerfile: ../Dockerfile
+      target: development
+    container_name: oauth-server
+    ports:
+      - "9000:9000"
+    environment:
+      - NODE_ENV=development
+      - PORT=9000
+      - HOST=0.0.0.0
+      - JWT_SECRET=local-development-jwt-secret-2024
+      - JWT_ISSUER=tide-oauth-server
+      - JWT_AUDIENCE=tide-dashboard
+      - CORS_ORIGIN=http://localhost:8080
+      - DEFAULT_CLIENT_ID=tide-dashboard
+      - DEFAULT_CLIENT_SECRET=tide-dashboard-secret-2024
+      - DEFAULT_CLIENT_NAME=TIDE Dashboard
+      - DEFAULT_CLIENT_SCOPES=read,write,admin
+      - LOG_LEVEL=info
+      - DB_TYPE=memory
+    volumes:
+      - ./oauth-server:/app/oauth-server
+      - /app/oauth-server/node_modules
+    networks:
+      - tide-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # PostgreSQL Database (for production-like testing)
+  postgres:
+    image: postgres:15-alpine
+    container_name: tide-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_DB=tide_oauth
+      - POSTGRES_USER=tide_user
+      - POSTGRES_PASSWORD=tide_password_123
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
+    networks:
+      - tide-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tide_user -d tide_oauth"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Redis (for session storage and rate limiting)
+  redis:
+    image: redis:7-alpine
+    container_name: tide-redis
+    ports:
+      - "6379:6379"
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    networks:
+      - tide-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Nginx (for production-like reverse proxy testing)
+  nginx:
+    image: nginx:alpine
+    container_name: tide-nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - tide-dashboard
+      - oauth-server
+    networks:
+      - tide-network
+    restart: unless-stopped
+    profiles:
+      - production
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+
+networks:
+  tide-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+
+# Additional configurations for different environments
+
+# Override for staging environment
+---
+# docker-compose.staging.yml
+version: '3.8'
+
+services:
+  tide-dashboard:
+    environment:
+      - NODE_ENV=staging
+      - OAUTH_TOKEN_ENDPOINT=http://oauth-server:9000/oauth/token
+    
+  oauth-server:
+    environment:
+      - NODE_ENV=staging
+      - JWT_SECRET=staging-jwt-secret-change-me
+      - DB_TYPE=postgres
+      - DATABASE_URL=postgresql://tide_user:tide_password_123@postgres:5432/tide_oauth
+
+# Override for production environment  
+---
+# docker-compose.production.yml
+version: '3.8'
+
+services:
+  tide-dashboard:
+    build:
+      target: production
+    environment:
+      - NODE_ENV=production
+      - OAUTH_TOKEN_ENDPOINT=https://oauth.yourdomain.com/oauth/token
+    
+  oauth-server:
+    build:
+      target: production
+    environment:
+      - NODE_ENV=production
+      - JWT_SECRET=${JWT_SECRET}
+      - CORS_ORIGIN=https://yourdomain.com
+      - BASE_URL=https://oauth.yourdomain.com
+      - DB_TYPE=postgres
+      - DATABASE_URL=${DATABASE_URL}
+      - REQUIRE_HTTPS=true
+    
+  postgres:
+    environment:
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}

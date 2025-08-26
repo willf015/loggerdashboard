@@ -1,0 +1,33 @@
+{
+  "name": "oauth-server",
+  "version": "1.0.0",
+  "description": "OAuth 2.0 Authorization Server for TIDE Dashboard",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js",
+    "build": "echo 'No build process needed for OAuth server'",
+    "test": "echo 'Tests not implemented yet'"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "cors": "^2.8.5",
+    "dotenv": "^16.3.1",
+    "bcryptjs": "^2.4.3",
+    "jsonwebtoken": "^9.0.2",
+    "uuid": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0"
+  },
+  "keywords": [
+    "oauth",
+    "oauth2",
+    "authorization-server",
+    "authentication",
+    "security"
+  ],
+  "author": "TIDE Dashboard",
+  "license": "MIT"
+}

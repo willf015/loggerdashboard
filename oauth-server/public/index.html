@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OAuth Server Management</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 15px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
+            overflow: hidden;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #2c3e50 0%, #3498db 100%);
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+
+        .header h1 {
+            font-size: 2.5rem;
+            margin-bottom: 10px;
+        }
+
+        .header p {
+            font-size: 1.1rem;
+            opacity: 0.9;
+        }
+
+        .main-content {
+            padding: 30px;
+        }
+
+        .section {
+            margin-bottom: 40px;
+            padding: 25px;
+            background: #f8f9fa;
+            border-radius: 10px;
+            border: 1px solid #e9ecef;
+        }
+
+        .section h2 {
+            color: #2c3e50;
+            margin-bottom: 20px;
+            font-size: 1.5rem;
+            border-bottom: 2px solid #3498db;
+            padding-bottom: 10px;
+        }
+
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        .form-group label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: 600;
+            color: #555;
+        }
+
+        .form-group input,
+        .form-group select,
+        .form-group textarea {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            font-size: 16px;
+            transition: border-color 0.3s;
+        }
+
+        .form-group input:focus,
+        .form-group select:focus,
+        .form-group textarea:focus {
+            outline: none;
+            border-color: #3498db;
+            box-shadow: 0 0 0 3px rgba(52, 152, 219, 0.1);
+        }
+
+        .btn {
+            background: linear-gradient(135deg, #3498db 0%, #2980b9 100%);
+            color: white;
+            border: none;
+            padding: 12px 25px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: 600;
+            transition: all 0.3s;
+            margin-right: 10px;
+            margin-bottom: 10px;
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(52, 152, 219, 0.3);
+        }
+
+        .btn-secondary {
+            background: linear-gradient(135deg, #95a5a6 0%, #7f8c8d 100%);
+        }
+
+        .btn-danger {
+            background: linear-gradient(135deg, #e74c3c 0%, #c0392b 100%);
+        }
+
+        .clients-list {
+            display: grid;
+            gap: 20px;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        }
+
+        .client-card {
+            background: white;
+            border: 1px solid #e9ecef;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.05);
+            transition: transform 0.3s, box-shadow 0.3s;
+        }
+
+        .client-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
+        }
+
+        .client-card h3 {
+            color: #2c3e50;
+            margin-bottom: 15px;
+            font-size: 1.3rem;
+        }
+
+        .client-info {
+            margin-bottom: 15px;
+        }
+
+        .client-info strong {
+            color: #555;
+        }
+
+        .client-scopes {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 15px;
+        }
+
+        .scope-badge {
+            background: #3498db;
+            color: white;
+            padding: 4px 8px;
+            border-radius: 15px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        .alert {
+            padding: 15px;
+            border-radius: 6px;
+            margin-bottom: 20px;
+        }
+
+        .alert-success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+
+        .alert-error {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+        }
+
+        .spinner {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3498db;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 20px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .server-info {
+            background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
+            color: white;
+            padding: 20px;
+            border-radius: 10px;
+            margin-bottom: 30px;
+        }
+
+        .server-info h3 {
+            margin-bottom: 15px;
+        }
+
+        .info-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+        }
+
+        .info-item {
+            background: rgba(255, 255, 255, 0.1);
+            padding: 15px;
+            border-radius: 8px;
+        }
+
+        .info-item strong {
+            display: block;
+            margin-bottom: 5px;
+        }
+
+        @media (max-width: 768px) {
+            .container {
+                margin: 10px;
+                border-radius: 10px;
+            }
+            
+            .header h1 {
+                font-size: 2rem;
+            }
+            
+            .main-content {
+                padding: 20px;
+            }
+            
+            .clients-list {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🔐 OAuth Server Management</h1>
+            <p>Manage your OAuth 2.0 clients and applications</p>
+        </div>
+
+        <div class="main-content">
+            <!-- Server Information -->
+            <div class="server-info">
+                <h3>Server Information</h3>
+                <div class="info-grid" id="serverInfo">
+                    <div class="info-item">
+                        <strong>Server Name:</strong>
+                        <span id="serverName">Loading...</span>
+                    </div>
+                    <div class="info-item">
+                        <strong>Environment:</strong>
+                        <span id="serverEnv">Loading...</span>
+                    </div>
+                    <div class="info-item">
+                        <strong>Status:</strong>
+                        <span id="serverStatus">Loading...</span>
+                    </div>
+                    <div class="info-item">
+                        <strong>Supported Scopes:</strong>
+                        <span id="supportedScopes">Loading...</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Create New Client -->
+            <div class="section">
+                <h2>Create New OAuth Client</h2>
+                <div id="createAlert"></div>
+                
+                <form id="createClientForm">
+                    <div class="form-group">
+                        <label for="clientName">Client Name *</label>
+                        <input type="text" id="clientName" name="name" required 
+                               placeholder="e.g., My Mobile App">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="clientDescription">Description</label>
+                        <textarea id="clientDescription" name="description" rows="3" 
+                                placeholder="Optional description of your application"></textarea>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="clientScopes">Scopes</label>
+                        <div id="scopesContainer">
+                            <label><input type="checkbox" name="scopes" value="read" checked> Read Access</label><br>
+                            <label><input type="checkbox" name="scopes" value="write"> Write Access</label><br>
+                            <label><input type="checkbox" name="scopes" value="admin"> Admin Access</label><br>
+                            <label><input type="checkbox" name="scopes" value="profile"> Profile Access</label><br>
+                            <label><input type="checkbox" name="scopes" value="email"> Email Access</label>
+                        </div>
+                    </div>
+                    
+                    <button type="submit" class="btn">Create Client</button>
+                </form>
+            </div>
+
+            <!-- Your OAuth Clients -->
+            <div class="section">
+                <h2>Your OAuth Clients</h2>
+                <div class="loading" id="clientsLoading">
+                    <div class="spinner"></div>
+                    Loading clients...
+                </div>
+                <div id="clientsAlert"></div>
+                <div class="clients-list" id="clientsList"></div>
+                <button class="btn btn-secondary" onclick="loadClients()">Refresh Clients</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let serverInfo = null;
+        let authToken = null;
+
+        // Load server information
+        async function loadServerInfo() {
+            try {
+                const response = await fetch('/');
+                serverInfo = await response.json();
+                
+                document.getElementById('serverName').textContent = serverInfo.name;
+                document.getElementById('serverEnv').textContent = serverInfo.environment;
+                document.getElementById('serverStatus').textContent = serverInfo.status;
+                document.getElementById('supportedScopes').textContent = 
+                    serverInfo.supportedScopes ? serverInfo.supportedScopes.join(', ') : 'read, write, admin';
+                    
+            } catch (error) {
+                console.error('Failed to load server info:', error);
+            }
+        }
+
+        // Get authentication token for admin operations
+        async function getAuthToken() {
+            // For demo purposes, we'll use a simple admin client
+            // In production, you'd have proper authentication
+            const clientId = 'tide-dashboard';
+            const clientSecret = 'tide-dashboard-secret-2024';
+            
+            try {
+                const response = await fetch('/oauth/token', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded',
+                    },
+                    body: new URLSearchParams({
+                        grant_type: 'client_credentials',
+                        client_id: clientId,
+                        client_secret: clientSecret,
+                        scope: 'admin'
+                    })
+                });
+
+                if (response.ok) {
+                    const tokenData = await response.json();
+                    authToken = tokenData.access_token;
+                    return true;
+                }
+            } catch (error) {
+                console.error('Failed to get auth token:', error);
+            }
+            return false;
+        }
+
+        // Load clients list
+        async function loadClients() {
+            const loadingElement = document.getElementById('clientsLoading');
+            const listElement = document.getElementById('clientsList');
+            const alertElement = document.getElementById('clientsAlert');
+            
+            loadingElement.classList.remove('hidden');
+            alertElement.innerHTML = '';
+            
+            if (!authToken) {
+                const authSuccess = await getAuthToken();
+                if (!authSuccess) {
+                    loadingElement.classList.add('hidden');
+                    alertElement.innerHTML = '<div class="alert alert-error">Failed to authenticate. Please check your credentials.</div>';
+                    return;
+                }
+            }
+
+            try {
+                const response = await fetch('/clients', {
+                    headers: {
+                        'Authorization': `Bearer ${authToken}`
+                    }
+                });
+
+                loadingElement.classList.add('hidden');
+
+                if (response.ok) {
+                    const data = await response.json();
+                    displayClients(data.clients);
+                } else {
+                    const error = await response.json();
+                    alertElement.innerHTML = `<div class="alert alert-error">Failed to load clients: ${error.error_description}</div>`;
+                }
+            } catch (error) {
+                loadingElement.classList.add('hidden');
+                alertElement.innerHTML = '<div class="alert alert-error">Network error occurred while loading clients.</div>';
+                console.error('Failed to load clients:', error);
+            }
+        }
+
+        // Display clients in the UI
+        function displayClients(clients) {
+            const listElement = document.getElementById('clientsList');
+            
+            if (clients.length === 0) {
+                listElement.innerHTML = '<p>No OAuth clients found. Create your first client above!</p>';
+                return;
+            }
+
+            listElement.innerHTML = clients.map(client => `
+                <div class="client-card">
+                    <h3>${client.name}</h3>
+                    <div class="client-info">
+                        <strong>Client ID:</strong> ${client.clientId}<br>
+                        <strong>Created:</strong> ${new Date(client.createdAt).toLocaleString()}<br>
+                        <strong>Status:</strong> ${client.isActive ? '✅ Active' : '❌ Inactive'}
+                    </div>
+                    <div class="client-scopes">
+                        ${client.scopes.map(scope => `<span class="scope-badge">${scope}</span>`).join('')}
+                    </div>
+                    <div class="client-actions">
+                        <button class="btn btn-secondary" onclick="copyClientId('${client.clientId}')">Copy Client ID</button>
+                        ${client.clientId !== 'tide-dashboard' ? 
+                            `<button class="btn btn-danger" onclick="deleteClient('${client.clientId}')">Delete</button>` : 
+                            ''}
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // Copy client ID to clipboard
+        function copyClientId(clientId) {
+            navigator.clipboard.writeText(clientId).then(() => {
+                alert('Client ID copied to clipboard!');
+            });
+        }
+
+        // Delete client
+        async function deleteClient(clientId) {
+            if (!confirm(`Are you sure you want to delete client: ${clientId}?`)) {
+                return;
+            }
+
+            try {
+                const response = await fetch(`/clients/${clientId}`, {
+                    method: 'DELETE',
+                    headers: {
+                        'Authorization': `Bearer ${authToken}`
+                    }
+                });
+
+                if (response.ok) {
+                    showAlert('clientsAlert', 'Client deleted successfully!', 'success');
+                    loadClients();
+                } else {
+                    const error = await response.json();
+                    showAlert('clientsAlert', `Failed to delete client: ${error.error_description}`, 'error');
+                }
+            } catch (error) {
+                showAlert('clientsAlert', 'Network error occurred while deleting client.', 'error');
+                console.error('Failed to delete client:', error);
+            }
+        }
+
+        // Create new client
+        document.getElementById('createClientForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const formData = new FormData(e.target);
+            const name = formData.get('name');
+            const description = formData.get('description');
+            const scopes = Array.from(e.target.querySelectorAll('input[name="scopes"]:checked'))
+                .map(input => input.value);
+
+            if (scopes.length === 0) {
+                showAlert('createAlert', 'Please select at least one scope.', 'error');
+                return;
+            }
+
+            if (!authToken) {
+                const authSuccess = await getAuthToken();
+                if (!authSuccess) {
+                    showAlert('createAlert', 'Failed to authenticate. Please check your credentials.', 'error');
+                    return;
+                }
+            }
+
+            try {
+                const response = await fetch('/clients', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${authToken}`
+                    },
+                    body: JSON.stringify({
+                        name,
+                        scopes,
+                        metadata: { description }
+                    })
+                });
+
+                if (response.ok) {
+                    const newClient = await response.json();
+                    showAlert('createAlert', `
+                        <strong>Client created successfully!</strong><br>
+                        <strong>Client ID:</strong> ${newClient.clientId}<br>
+                        <strong>Client Secret:</strong> ${newClient.clientSecret}<br>
+                        <em>⚠️ Save the client secret now - it won't be shown again!</em>
+                    `, 'success');
+                    e.target.reset();
+                    // Check the read scope by default
+                    e.target.querySelector('input[value="read"]').checked = true;
+                    loadClients();
+                } else {
+                    const error = await response.json();
+                    showAlert('createAlert', `Failed to create client: ${error.error_description}`, 'error');
+                }
+            } catch (error) {
+                showAlert('createAlert', 'Network error occurred while creating client.', 'error');
+                console.error('Failed to create client:', error);
+            }
+        });
+
+        // Show alert message
+        function showAlert(elementId, message, type) {
+            const alertElement = document.getElementById(elementId);
+            alertElement.innerHTML = `<div class="alert alert-${type}">${message}</div>`;
+            
+            // Auto-hide success messages after 10 seconds
+            if (type === 'success') {
+                setTimeout(() => {
+                    alertElement.innerHTML = '';
+                }, 10000);
+            }
+        }
+
+        // Initialize the page
+        document.addEventListener('DOMContentLoaded', () => {
+            loadServerInfo();
+            loadClients();
+        });
+    </script>
+</body>
+</html>
