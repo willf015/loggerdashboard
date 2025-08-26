@@ -10,8 +10,8 @@ export function OAuthLogin() {
   const { oauthLogin } = useAuth();
   const [formData, setFormData] = useState({
     oauthProvider: 'custom', // Always use custom OAuth server
-    clientId: 'tide-dashboard',
-    clientSecret: 'tide-dashboard-secret-2024'
+    clientId: '',
+    clientSecret: ''
   });
   const [error, setError] = useState<string>('');
   const [isLoading, setIsLoading] = useState(false);
@@ -62,6 +62,7 @@ export function OAuthLogin() {
               onChange={(e) => handleInputChange('clientId', e.target.value)}
               placeholder="Enter your OAuth Client ID"
               disabled={isLoading}
+              autoComplete="off"
             />
           </div>
 
@@ -74,6 +75,7 @@ export function OAuthLogin() {
               onChange={(e) => handleInputChange('clientSecret', e.target.value)}
               placeholder="Enter your OAuth Client Secret"
               disabled={isLoading}
+              autoComplete="new-password"
             />
           </div>
 
@@ -93,9 +95,13 @@ export function OAuthLogin() {
         </form>
 
         <div className="mt-4 p-3 bg-blue-50 rounded-md text-sm text-blue-700 dark:bg-blue-900/20 dark:text-blue-300">
-          <strong>Default Credentials:</strong> Using TIDE OAuth server on port 9000
+          <strong>OAuth Server Info:</strong> TIDE OAuth server on port 9000
           <div className="mt-1 text-xs opacity-75">
             Server: http://localhost:9000/oauth/token
+          </div>
+          <div className="mt-2 text-xs">
+            <strong>Default Client ID:</strong> tide-dashboard<br/>
+            <strong>Default Client Secret:</strong> tide-dashboard-secret-2024
           </div>
         </div>
       </CardContent>
