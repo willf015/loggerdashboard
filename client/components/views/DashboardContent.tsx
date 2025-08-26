@@ -1,6 +1,5 @@
 import React from 'react';
 import { AlertCircle, Battery, RefreshCw, MapPinOff, MapPin, Shield, Radar, Clock } from 'lucide-react';
-import { OAuthStatusCard } from '@/components/oauth/OAuthStatusCard';
 import { Button } from '@/components/ui/button';
 import { DashboardConfig, getUnitGroup, interpolateColor, calculateBatteryPercentage } from '@/types/dashboard-config';
 import { getUnitNickname, isUnitOutsideGeofence, getUnitGeofence, getUnitIcon } from '@/components/unit/UnitSystemSettings';
@@ -645,9 +644,6 @@ export default function DashboardContent({
 
   return (
     <>
-      {/* OAuth Status Card */}
-      <OAuthStatusCard />
-
       {error && !error.includes('cancelled') && !error.includes('Component unmounted') && (
         <div className="mb-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg p-3">
           <div className="flex items-center justify-between">

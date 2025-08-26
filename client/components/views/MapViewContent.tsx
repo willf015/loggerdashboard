@@ -433,17 +433,31 @@ export default function MapViewContent() {
   useEffect(() => {
     const interval = setInterval(() => {
       if (mountedRef.current) {
-        loadGPSOverrides();
-        // Re-process GPS data with current overrides
-        const gpsData = processGPSData(logs);
-        if (mountedRef.current) {
-          setUnitsGPSData(gpsData);
+        const currentOverrides = JSON.stringify(gpsOverrides);
+
+        try {
+          const savedOverrides = localStorage.getItem('unitGPSOverrides');
+          const newOverrides = savedOverrides ? JSON.parse(savedOverrides).filter((override: UnitGPSOverride) => override.enabled) : [];
+          const newOverridesStr = JSON.stringify(newOverrides);
+
+          // Only update if overrides actually changed
+          if (currentOverrides !== newOverridesStr) {
+            console.log("📍 Map View: GPS overrides changed, updating data");
+            setGpsOverrides(newOverrides);
+            // Re-process GPS data with new overrides
+            const gpsData = processGPSData(logs);
+            if (mountedRef.current) {
+              setUnitsGPSData(gpsData);
+            }
+          }
+        } catch (error) {
+          console.error("❌ Map View: Error checking GPS overrides:", error);
         }
       }
     }, 2000); // Check every 2 seconds
 
     return () => clearInterval(interval);
-  }, [loadGPSOverrides, processGPSData, logs]);
+  }, [gpsOverrides, processGPSData, logs]);
 
   if (loading) {
     return (
@@ -559,7 +573,6 @@ export default function MapViewContent() {
                 center={CHARLESTON_CENTER}
                 zoom={11}
                 style={{ height: '100%', width: '100%' }}
-                key={`map-${unitsGPSData.length}-${showTracks}`}
               >
                 <TileLayer
                   attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
