@@ -4,6 +4,7 @@ import cors from "cors";
 import { getExternalLogs, clearExternalLogs, checkExternalServerHealth } from "./routes/external-logs";
 import { getSystemConfig, updateSystemConfig } from "./routes/system-config";
 import { getUnitConnection, updateUnitConnection, testUnitConnection } from "./routes/unit-connection";
+import { checkEmailAlerts, testEmailAlert } from "./routes/email-alerts";
 
 export function createServer() {
   console.log("🚀 Creating Express server...");
@@ -35,6 +36,9 @@ export function createServer() {
   app.post("/api/unit-connection", updateUnitConnection);
   app.post("/api/unit-connection/test", testUnitConnection);
 
+  // Email alert management
+  app.get("/api/email-alerts/check", checkEmailAlerts);
+  app.post("/api/email-alerts/test", testEmailAlert);
 
   return app;
 }

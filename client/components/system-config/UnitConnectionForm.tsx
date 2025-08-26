@@ -68,7 +68,7 @@ export function UnitConnectionForm({ onConnectionTest }: UnitConnectionFormProps
         const responseText = await response.text();
         console.log('📄 Raw response text:', responseText);
 
-        if (responseText) {
+        if (responseText.trim()) {
           result = JSON.parse(responseText);
           console.log('📊 Parsed response:', result);
         } else {
@@ -80,16 +80,25 @@ export function UnitConnectionForm({ onConnectionTest }: UnitConnectionFormProps
         throw new Error(`Invalid response from server: ${response.status} ${response.statusText}`);
       }
 
+      // Handle both success (200) and expected error responses (503, 500)
       if (response.ok && result.status === 'success') {
         setConnected(true);
         setLastTestTime(new Date());
         onConnectionTest?.(true);
         console.log('✅ Unit connection successful');
       } else {
-        // Handle error response from server (503, 500, etc.)
-        const errorMessage = result.message || result.error || `HTTP ${response.status}: ${response.statusText}`;
+        // Handle error responses from server (503 for connection failed, 500 for server errors)
+        // The server returns structured JSON errors even for 503
+        const errorMessage = result?.message || result?.error || `HTTP ${response.status}: ${response.statusText}`;
         console.log(`⚠️ Unit test failed: ${errorMessage}`);
-        throw new Error(errorMessage);
+        setConnected(false);
+        onConnectionTest?.(false);
+        // Don't throw here for expected failures like 503 - just set the state
+        if (response.status === 503) {
+          console.log('📋 Expected unit connection failure (unit not reachable)');
+        } else {
+          throw new Error(errorMessage);
+        }
       }
     } catch (error) {
       console.error('❌ Unit connection failed:', error);
@@ -115,8 +124,11 @@ export function UnitConnectionForm({ onConnectionTest }: UnitConnectionFormProps
       if (!response.ok) {
         let errorMessage = `HTTP ${response.status}: ${response.statusText}`;
         try {
-          const errorData = await response.json();
-          errorMessage = errorData.message || errorData.error || errorMessage;
+          const errorText = await response.text();
+          if (errorText.trim()) {
+            const errorData = JSON.parse(errorText);
+            errorMessage = errorData.message || errorData.error || errorMessage;
+          }
         } catch {
           // If we can't parse the error response, use the default message
         }

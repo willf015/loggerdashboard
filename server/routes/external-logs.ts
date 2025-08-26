@@ -33,7 +33,72 @@ export const getExternalLogs: RequestHandler = async (req, res) => {
     }
 
     const data = await response.json();
-    console.log(`⏰ [${Date.now() - startTime}ms] Successfully fetched ${Array.isArray(data) ? data.length : 'unknown'} log entries`);
+    const logCount = Array.isArray(data) ? data.length : 0;
+
+    // Analyze what units are in the data
+    if (Array.isArray(data) && data.length > 0) {
+      const unitCounts = new Map<string, number>();
+      const unitLatestTimes = new Map<string, string>();
+      const unitTypes = new Map<string, string>();
+
+      data.forEach(log => {
+        if (log.origin?.id) {
+          const unitId = log.origin.id;
+          unitCounts.set(unitId, (unitCounts.get(unitId) || 0) + 1);
+
+          // Track latest message time
+          const currentTime = log.server_received_at || log.time;
+          if (!unitLatestTimes.has(unitId) ||
+              new Date(currentTime) > new Date(unitLatestTimes.get(unitId) || '')) {
+            unitLatestTimes.set(unitId, currentTime);
+          }
+
+          // Determine unit type
+          let unitType = 'unknown';
+          if (unitId.startsWith('1-')) unitType = 'drifter';
+          else if (unitId.startsWith('2-')) unitType = 'buoy';
+          else if (unitId.startsWith('3-')) unitType = 'shore-station';
+          unitTypes.set(unitId, unitType);
+        }
+      });
+
+      console.log(`⏰ [${Date.now() - startTime}ms] Successfully fetched ${logCount} log entries from ${unitCounts.size} units:`);
+
+      // Sort units by type and show details
+      const sortedUnits = Array.from(unitCounts.keys()).sort();
+      const drifters = sortedUnits.filter(id => id.startsWith('1-'));
+      const buoys = sortedUnits.filter(id => id.startsWith('2-'));
+      const shoreStations = sortedUnits.filter(id => id.startsWith('3-'));
+      const others = sortedUnits.filter(id => !id.startsWith('1-') && !id.startsWith('2-') && !id.startsWith('3-'));
+
+      if (drifters.length > 0) {
+        console.log(`  🌊 DRIFTERS (${drifters.length}): ${drifters.map(id => `${id}(${unitCounts.get(id)})`).join(', ')}`);
+      }
+      if (buoys.length > 0) {
+        console.log(`  🔴 BUOYS (${buoys.length}): ${buoys.map(id => `${id}(${unitCounts.get(id)})`).join(', ')}`);
+      }
+      if (shoreStations.length > 0) {
+        console.log(`  🏠 SHORE-STATIONS (${shoreStations.length}): ${shoreStations.map(id => `${id}(${unitCounts.get(id)})`).join(', ')}`);
+      }
+      if (others.length > 0) {
+        console.log(`  ❓ OTHER UNITS (${others.length}): ${others.map(id => `${id}(${unitCounts.get(id)})`).join(', ')}`);
+      }
+
+      // Show the 3 most recent reports
+      const recentReports = Array.from(unitLatestTimes.entries())
+        .sort((a, b) => new Date(b[1]).getTime() - new Date(a[1]).getTime())
+        .slice(0, 3);
+
+      if (recentReports.length > 0) {
+        console.log(`  ⏰ MOST RECENT: ${recentReports.map(([id, time]) => {
+          const timeDiff = Math.round((Date.now() - new Date(time).getTime()) / 1000);
+          return `${id}(${timeDiff}s ago)`;
+        }).join(', ')}`);
+      }
+    } else {
+      console.log(`⏰ [${Date.now() - startTime}ms] Successfully fetched ${logCount} log entries (empty dataset)`);
+    }
+
     res.json(data);
 
   } catch (error) {

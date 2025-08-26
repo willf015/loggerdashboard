@@ -41,26 +41,20 @@ const formatTimeSince = (timestamp: string): string => {
 // Custom hook that returns live updating "time since" string
 export const useTimeSince = (timestamp: string): string => {
   const [timeSince, setTimeSince] = useState<string>(() => formatTimeSince(timestamp));
-  const [forceUpdate, setForceUpdate] = useState<number>(0);
 
   useEffect(() => {
     // Update immediately on mount
     const initialValue = formatTimeSince(timestamp);
     setTimeSince(initialValue);
-    setForceUpdate(prev => prev + 1); // Force component re-render
-    console.log(`⏰ Timer initialized for ${timestamp}: ${initialValue}`);
 
-    // Set up interval to update every second
+    // Set up interval to update every second for live time displays
     const interval = setInterval(() => {
       const newValue = formatTimeSince(timestamp);
       setTimeSince(newValue);
-      setForceUpdate(prev => prev + 1); // Force component re-render
-      console.log(`⏰ Timer updated for ${timestamp}: ${newValue}`);
-    }, 1000);
+    }, 1000); // Update every second for live time updates
 
     // Cleanup interval on unmount or timestamp change
     return () => {
-      console.log(`⏰ Timer cleanup for ${timestamp}`);
       clearInterval(interval);
     };
   }, [timestamp]);

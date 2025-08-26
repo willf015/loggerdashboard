@@ -119,13 +119,10 @@ export default function SystemConfigContent() {
           <Settings className="h-8 w-8 text-slate-900 dark:text-slate-100" />
           <div>
             <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-              System Configuration{connectedUnitId ? ` - ${connectedUnitId}` : ''}
+              System Configuration
             </h1>
             <p className="text-slate-600 dark:text-slate-400">
-              {connectedUnitId
-                ? `Managing settings for ${connectedUnitId} via REST API`
-                : 'Manage system settings and configurations via REST API'
-              }
+              Manage system settings and configurations via REST API
             </p>
           </div>
         </div>

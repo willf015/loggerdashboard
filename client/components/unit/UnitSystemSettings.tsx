@@ -4,10 +4,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
-import { Save, MapPin, Network, Settings, AlertTriangle, CheckCircle, Shield, Image, Upload, X } from 'lucide-react';
+import { Save, MapPin, Network, Settings, AlertTriangle, CheckCircle, Shield, Image, Upload, X, Mail } from 'lucide-react';
 
 interface UnitGPSOverride {
   unitId: string;
@@ -26,13 +27,13 @@ interface UnitIPConfig {
   lastUpdated: string;
 }
 
-export interface UnitNickname {
+interface UnitNickname {
   unitId: string;
   nickname: string;
   lastUpdated: string;
 }
 
-export interface UnitGeofence {
+interface UnitGeofence {
   unitId: string;
   enabled: boolean;
   centerLatitude: number;
@@ -42,11 +43,24 @@ export interface UnitGeofence {
   lastUpdated: string;
 }
 
-export interface UnitIcon {
+interface UnitIcon {
   unitId: string;
   iconDataUrl: string;
   fileName: string;
   lastUpdated: string;
+}
+
+interface UnitEmailAlert {
+  unitId: string;
+  enabled: boolean;
+  emailAddress: string;
+  thresholdHours: number; // Hours since last message before sending alert (1-168 hours)
+  description?: string;
+  lastUpdated: string;
+  // Spam prevention fields
+  lastEmailSent?: string; // ISO timestamp of last email sent
+  isCurrentlyAlerting?: boolean; // Whether unit is currently in alert state
+  lastMessageTimestamp?: string; // Timestamp of last known message
 }
 
 interface UnitSystemSettingsProps {
@@ -99,6 +113,16 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
   const [iconPreview, setIconPreview] = useState<string | null>(null);
   const [iconSaving, setIconSaving] = useState(false);
   const [iconSaveStatus, setIconSaveStatus] = useState<'idle' | 'success' | 'error'>('idle');
+
+  // Email alert state
+  const [emailAlert, setEmailAlert] = useState<UnitEmailAlert | null>(null);
+  const [emailEnabled, setEmailEnabled] = useState(false);
+  const [emailAddress, setEmailAddress] = useState('');
+  const [thresholdHours, setThresholdHours] = useState(24); // Default to 24 hours
+  const [emailSaving, setEmailSaving] = useState(false);
+  const [emailSaveStatus, setEmailSaveStatus] = useState<'idle' | 'success' | 'error'>('idle');
+  const [testingEmail, setTestingEmail] = useState(false);
+  const [testEmailStatus, setTestEmailStatus] = useState<'idle' | 'success' | 'error'>('idle');
 
   // Load existing settings
   useEffect(() => {
@@ -166,6 +190,20 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
           if (unitIconData) {
             setUnitIcon(unitIconData);
             setIconPreview(unitIconData.iconDataUrl);
+          }
+        }
+
+        // Load email alerts
+        const savedEmailAlerts = localStorage.getItem('unitEmailAlerts');
+        if (savedEmailAlerts) {
+          const emailAlerts: UnitEmailAlert[] = JSON.parse(savedEmailAlerts);
+          const unitEmailAlert = emailAlerts.find(alert => alert.unitId === unitId);
+
+          if (unitEmailAlert) {
+            setEmailAlert(unitEmailAlert);
+            setEmailEnabled(unitEmailAlert.enabled);
+            setEmailAddress(unitEmailAlert.emailAddress);
+            setThresholdHours(unitEmailAlert.thresholdHours);
           }
         }
       } catch (error) {
@@ -303,6 +341,103 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
       setTimeout(() => setNicknameSaveStatus('idle'), 3000);
     } finally {
       setNicknameSaving(false);
+    }
+  };
+
+  const saveEmailAlert = async () => {
+    setEmailSaving(true);
+    setEmailSaveStatus('idle');
+
+    try {
+      // Validate email address if enabled
+      if (emailEnabled && !emailAddress.trim()) {
+        throw new Error('Email address is required when alerts are enabled');
+      }
+
+      // Validate email format if provided
+      if (emailEnabled && emailAddress.trim()) {
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        if (!emailRegex.test(emailAddress.trim())) {
+          throw new Error('Please enter a valid email address');
+        }
+      }
+
+      // Validate threshold hours
+      if (emailEnabled && (thresholdHours < 1 || thresholdHours > 168)) { // 1 hour to 7 days
+        throw new Error('Threshold must be between 1 and 168 hours (7 days)');
+      }
+
+      const newEmailAlert: UnitEmailAlert = {
+        unitId,
+        enabled: emailEnabled,
+        emailAddress: emailAddress.trim(),
+        thresholdHours,
+        lastUpdated: new Date().toISOString()
+      };
+
+      const savedEmailAlerts = localStorage.getItem('unitEmailAlerts');
+      let emailAlerts: UnitEmailAlert[] = savedEmailAlerts ? JSON.parse(savedEmailAlerts) : [];
+
+      const existingIndex = emailAlerts.findIndex(alert => alert.unitId === unitId);
+      if (existingIndex >= 0) {
+        emailAlerts[existingIndex] = newEmailAlert;
+      } else {
+        emailAlerts.push(newEmailAlert);
+      }
+
+      localStorage.setItem('unitEmailAlerts', JSON.stringify(emailAlerts));
+      setEmailAlert(newEmailAlert);
+      setEmailSaveStatus('success');
+      setTimeout(() => setEmailSaveStatus('idle'), 2000);
+    } catch (error) {
+      setEmailSaveStatus('error');
+      setTimeout(() => setEmailSaveStatus('idle'), 3000);
+    } finally {
+      setEmailSaving(false);
+    }
+  };
+
+  const testEmailAlert = async () => {
+    if (!emailAddress.trim()) {
+      setTestEmailStatus('error');
+      setTimeout(() => setTestEmailStatus('idle'), 3000);
+      return;
+    }
+
+    setTestingEmail(true);
+    setTestEmailStatus('idle');
+
+    try {
+      const response = await fetch('/api/email-alerts/test', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          unitId,
+          emailAddress: emailAddress.trim()
+        })
+      });
+
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+
+      const result = await response.json();
+
+      if (result.success) {
+        setTestEmailStatus('success');
+      } else {
+        throw new Error(result.error || 'Failed to send test email');
+      }
+
+      setTimeout(() => setTestEmailStatus('idle'), 5000);
+    } catch (error) {
+      console.error('Test email failed:', error);
+      setTestEmailStatus('error');
+      setTimeout(() => setTestEmailStatus('idle'), 5000);
+    } finally {
+      setTestingEmail(false);
     }
   };
 
@@ -804,6 +939,163 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
 
         <Separator />
 
+        {/* Email Alert Section */}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center space-x-2">
+              <Mail className="h-4 w-4" />
+              <Label className="font-medium">Email Alerts</Label>
+              {emailAlert?.enabled && <Badge variant="secondary" className="text-xs">Active</Badge>}
+            </div>
+            <Switch checked={emailEnabled} onCheckedChange={setEmailEnabled} />
+          </div>
+
+          {emailEnabled && (
+            <div className="space-y-3 pl-6 border-l-2 border-muted">
+              <div className="space-y-2">
+                <Label className="text-xs font-medium">Email Address</Label>
+                <Input
+                  type="email"
+                  value={emailAddress}
+                  onChange={(e) => setEmailAddress(e.target.value)}
+                  placeholder="Enter email address"
+                  className="text-sm"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Email address to receive alerts when this unit stops reporting
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                <Label className="text-xs font-medium">Threshold</Label>
+                <Select
+                  value={thresholdHours.toString()}
+                  onValueChange={(value) => setThresholdHours(parseInt(value))}
+                >
+                  <SelectTrigger className="text-sm">
+                    <SelectValue placeholder="Select time threshold" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="1">1 hour</SelectItem>
+                    <SelectItem value="2">2 hours</SelectItem>
+                    <SelectItem value="4">4 hours</SelectItem>
+                    <SelectItem value="6">6 hours</SelectItem>
+                    <SelectItem value="12">12 hours</SelectItem>
+                    <SelectItem value="24">24 hours (1 day)</SelectItem>
+                    <SelectItem value="48">48 hours (2 days)</SelectItem>
+                    <SelectItem value="72">72 hours (3 days)</SelectItem>
+                    <SelectItem value="168">168 hours (7 days)</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  Send alert if no messages received for this duration
+                </p>
+              </div>
+
+              {/* Current Alert Status */}
+              {emailAlert && (
+                <div className={`p-3 rounded-lg border ${
+                  emailAlert.isCurrentlyAlerting
+                    ? 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800'
+                    : 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800'
+                }`}>
+                  <div className="flex items-start space-x-2">
+                    <div className={`w-2 h-2 rounded-full mt-1 flex-shrink-0 ${
+                      emailAlert.isCurrentlyAlerting ? 'bg-red-500' : 'bg-green-500'
+                    }`} />
+                    <div className="text-xs">
+                      <p className={`font-medium mb-1 ${
+                        emailAlert.isCurrentlyAlerting
+                          ? 'text-red-800 dark:text-red-200'
+                          : 'text-green-800 dark:text-green-200'
+                      }`}>
+                        {emailAlert.isCurrentlyAlerting ? '🚨 Currently Alerting' : '✅ Monitoring Active'}
+                      </p>
+                      <div className={`space-y-1 ${
+                        emailAlert.isCurrentlyAlerting
+                          ? 'text-red-700 dark:text-red-300'
+                          : 'text-green-700 dark:text-green-300'
+                      }`}>
+                        {emailAlert.lastEmailSent && (
+                          <p>Last email: {new Date(emailAlert.lastEmailSent).toLocaleString()}</p>
+                        )}
+                        {emailAlert.isCurrentlyAlerting && (
+                          <p>Alert active - will reset when unit resumes reporting</p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Spam Prevention Info */}
+              <div className="bg-blue-50 dark:bg-blue-900/20 p-3 rounded-lg border border-blue-200 dark:border-blue-800">
+                <div className="flex items-start space-x-2">
+                  <Mail className="h-3 w-3 text-blue-600 dark:text-blue-400 mt-0.5 flex-shrink-0" />
+                  <div className="text-xs text-blue-800 dark:text-blue-200">
+                    <p className="font-medium mb-1">Spam Prevention Active</p>
+                    <ul className="space-y-1 text-blue-700 dark:text-blue-300">
+                      <li>• Only <strong>one email</strong> sent per outage event</li>
+                      <li>• New email only when unit <strong>resumes reporting</strong> then stops again</li>
+                      <li>• Minimum <strong>24-hour cooldown</strong> between alerts</li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <div className="flex items-center space-x-2">
+                  {emailSaveStatus === 'success' && (
+                    <div className="flex items-center space-x-1 text-green-600 dark:text-green-400">
+                      <CheckCircle className="h-3 w-3" />
+                      <span className="text-xs">Saved</span>
+                    </div>
+                  )}
+                  {emailSaveStatus === 'error' && (
+                    <div className="flex items-center space-x-1 text-red-600 dark:text-red-400">
+                      <AlertTriangle className="h-3 w-3" />
+                      <span className="text-xs">Error</span>
+                    </div>
+                  )}
+                  {testEmailStatus === 'success' && (
+                    <div className="flex items-center space-x-1 text-green-600 dark:text-green-400">
+                      <CheckCircle className="h-3 w-3" />
+                      <span className="text-xs">Test sent</span>
+                    </div>
+                  )}
+                  {testEmailStatus === 'error' && (
+                    <div className="flex items-center space-x-1 text-red-600 dark:text-red-400">
+                      <AlertTriangle className="h-3 w-3" />
+                      <span className="text-xs">Test failed</span>
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center space-x-2">
+                  <Button
+                    onClick={testEmailAlert}
+                    disabled={testingEmail || !emailAddress.trim()}
+                    variant="outline"
+                    size="sm"
+                    className="text-xs"
+                  >
+                    {testingEmail ? 'Testing...' : 'Test Email'}
+                  </Button>
+                  <Button
+                    onClick={saveEmailAlert}
+                    disabled={emailSaving || (emailEnabled && !emailAddress.trim())}
+                    size="sm"
+                    className="text-xs"
+                  >
+                    {emailSaving ? 'Saving...' : 'Save Alert'}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <Separator />
+
         {/* IP Configuration Section */}
         <div className="space-y-3">
           <div className="flex items-center justify-between">
@@ -876,14 +1168,14 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
         </div>
 
         {/* Status Messages */}
-        {(saveStatus === 'success' || ipSaveStatus === 'success' || geofenceSaveStatus === 'success') && (
+        {(saveStatus === 'success' || ipSaveStatus === 'success' || geofenceSaveStatus === 'success' || emailSaveStatus === 'success') && (
           <Alert className="py-2">
             <CheckCircle className="h-3 w-3" />
             <AlertDescription className="text-xs">Settings saved successfully</AlertDescription>
           </Alert>
         )}
 
-        {(saveStatus === 'error' || ipSaveStatus === 'error' || geofenceSaveStatus === 'error') && (
+        {(saveStatus === 'error' || ipSaveStatus === 'error' || geofenceSaveStatus === 'error' || emailSaveStatus === 'error') && (
           <Alert variant="destructive" className="py-2">
             <AlertTriangle className="h-3 w-3" />
             <AlertDescription className="text-xs">Failed to save settings</AlertDescription>
@@ -974,4 +1266,110 @@ export const getUnitIcon = (unitId: string): string | null => {
   }
 };
 
-export type { UnitIPConfig, UnitGeofence, UnitIcon };
+// Helper function to get unit email alert
+export const getUnitEmailAlert = (unitId: string): UnitEmailAlert | null => {
+  try {
+    const savedEmailAlerts = localStorage.getItem('unitEmailAlerts');
+    if (savedEmailAlerts) {
+      const emailAlerts: UnitEmailAlert[] = JSON.parse(savedEmailAlerts);
+      const unitEmailAlert = emailAlerts.find(alert => alert.unitId === unitId);
+      return unitEmailAlert || null;
+    }
+  } catch (error) {
+    console.error('Failed to load unit email alert:', error);
+  }
+  return null;
+};
+
+// Helper function to check if an email alert should be sent (spam prevention)
+const shouldSendEmailAlert = (unitId: string, lastMessageTime: string): boolean => {
+  const alertConfig = getUnitEmailAlert(unitId);
+  if (!alertConfig || !alertConfig.enabled) {
+    return false;
+  }
+
+  const now = Date.now();
+  const lastMessage = new Date(lastMessageTime).getTime();
+  const thresholdMs = alertConfig.thresholdHours * 60 * 60 * 1000;
+  const cooldownMs = 24 * 60 * 60 * 1000; // 24 hour cooldown
+
+  // Check if unit has exceeded the threshold
+  const isOverThreshold = (now - lastMessage) > thresholdMs;
+  if (!isOverThreshold) {
+    return false;
+  }
+
+  // Check if we're already alerting for this outage
+  if (alertConfig.isCurrentlyAlerting) {
+    return false; // Already sent alert for this outage
+  }
+
+  // Check cooldown period since last email
+  if (alertConfig.lastEmailSent) {
+    const lastEmailTime = new Date(alertConfig.lastEmailSent).getTime();
+    const timeSinceLastEmail = now - lastEmailTime;
+    if (timeSinceLastEmail < cooldownMs) {
+      return false; // Still in cooldown period
+    }
+  }
+
+  return true; // OK to send alert
+};
+
+// Helper function to update email alert state when email is sent
+const markEmailAlertSent = (unitId: string, lastMessageTime: string): void => {
+  try {
+    const savedEmailAlerts = localStorage.getItem('unitEmailAlerts');
+    if (!savedEmailAlerts) return;
+
+    const emailAlerts: UnitEmailAlert[] = JSON.parse(savedEmailAlerts);
+    const alertIndex = emailAlerts.findIndex(alert => alert.unitId === unitId);
+
+    if (alertIndex >= 0) {
+      emailAlerts[alertIndex] = {
+        ...emailAlerts[alertIndex],
+        lastEmailSent: new Date().toISOString(),
+        isCurrentlyAlerting: true,
+        lastMessageTimestamp: lastMessageTime,
+        lastUpdated: new Date().toISOString()
+      };
+
+      localStorage.setItem('unitEmailAlerts', JSON.stringify(emailAlerts));
+      console.log(`📧 Marked email alert sent for unit ${unitId}`);
+    }
+  } catch (error) {
+    console.error('Failed to update email alert state:', error);
+  }
+};
+
+// Helper function to reset alert state when unit resumes reporting
+const resetEmailAlertState = (unitId: string, newMessageTime: string): void => {
+  try {
+    const savedEmailAlerts = localStorage.getItem('unitEmailAlerts');
+    if (!savedEmailAlerts) return;
+
+    const emailAlerts: UnitEmailAlert[] = JSON.parse(savedEmailAlerts);
+    const alertIndex = emailAlerts.findIndex(alert => alert.unitId === unitId);
+
+    if (alertIndex >= 0 && emailAlerts[alertIndex].isCurrentlyAlerting) {
+      // Only reset if unit was actually alerting and now has a new message
+      const lastKnownMessage = emailAlerts[alertIndex].lastMessageTimestamp;
+      if (!lastKnownMessage || new Date(newMessageTime) > new Date(lastKnownMessage)) {
+        emailAlerts[alertIndex] = {
+          ...emailAlerts[alertIndex],
+          isCurrentlyAlerting: false,
+          lastMessageTimestamp: newMessageTime,
+          lastUpdated: new Date().toISOString()
+        };
+
+        localStorage.setItem('unitEmailAlerts', JSON.stringify(emailAlerts));
+        console.log(`✅ Reset email alert state for unit ${unitId} - unit resumed reporting`);
+      }
+    }
+  } catch (error) {
+    console.error('Failed to reset email alert state:', error);
+  }
+};
+
+export type { UnitIPConfig, UnitGeofence, UnitIcon, UnitEmailAlert, UnitNickname };
+export { shouldSendEmailAlert, markEmailAlertSent, resetEmailAlertState };

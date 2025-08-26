@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Database, RefreshCw, AlertCircle } from "lucide-react";
+import { ArrowLeft, Database, RefreshCw, AlertCircle, ChevronDown, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { IntelligentSearch } from "@/components/ui/intelligent-search";
@@ -47,6 +47,70 @@ const getUnitType = (unitId: string): 'drifter' | 'buoy' | 'shore-station' | nul
   return null;
 };
 
+// Helper function to get color classes for message types
+const getMessageTypeColors = (messageType: string): string => {
+  switch (messageType) {
+    case 'GpsMessage':
+      return 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200';
+    case 'VoltageMessage':
+      return 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200';
+    case 'RxLiveStatusMessage':
+      return 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200';
+    case 'SystemMessage':
+      return 'bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200';
+    case 'EnvironmentalMessage':
+      return 'bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-200';
+    case 'AlertMessage':
+      return 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200';
+    case 'ConfigMessage':
+      return 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200';
+    case 'StatusMessage':
+      return 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200';
+    default:
+      return 'bg-slate-100 text-slate-800 dark:bg-slate-900 dark:text-slate-200';
+  }
+};
+
+// Helper function to get summary info for message types
+const getMessageSummary = (msg: any): string => {
+  if (!msg || !msg.type_) return 'No message data';
+
+  switch (msg.type_) {
+    case 'GpsMessage':
+      if (msg.latitude && msg.longitude) {
+        return `GPS: ${parseFloat(msg.latitude).toFixed(4)}, ${parseFloat(msg.longitude).toFixed(4)}`;
+      }
+      return 'GPS coordinates';
+    case 'VoltageMessage':
+      if (msg.battery) {
+        return `Battery: ${msg.battery}V`;
+      }
+      return 'Battery voltage';
+    case 'RxLiveStatusMessage':
+      const parts = [];
+      if (msg.detection_count) parts.push(`${msg.detection_count} detections`);
+      if (msg.ping_count) parts.push(`${msg.ping_count} pings`);
+      if (msg.line_voltage) parts.push(`${msg.line_voltage}V`);
+      return parts.length > 0 ? parts.join(', ') : 'Live status';
+    case 'SystemMessage':
+      return msg.message || 'System message';
+    case 'EnvironmentalMessage':
+      const envParts = [];
+      if (msg.temperature) envParts.push(`${msg.temperature}°C`);
+      if (msg.humidity) envParts.push(`${msg.humidity}% humidity`);
+      if (msg.pressure) envParts.push(`${msg.pressure} Pa`);
+      return envParts.length > 0 ? envParts.join(', ') : 'Environmental data';
+    case 'AlertMessage':
+      return msg.alert || msg.message || 'Alert';
+    case 'ConfigMessage':
+      return msg.config || msg.setting || 'Configuration';
+    case 'StatusMessage':
+      return msg.status || msg.state || 'Status update';
+    default:
+      return `${msg.type_} message`;
+  }
+};
+
 export default function AllLogs() {
   const navigate = useNavigate();
   const { isDarkMode } = useDarkModeContext();
@@ -60,6 +124,9 @@ export default function AllLogs() {
   // Search functionality for logs
   const [filteredLogs, setFilteredLogs] = useState<LogEntry[]>([]);
   const [activeSearchQuery, setActiveSearchQuery] = useState<SearchQuery>({});
+
+  // Expandable rows for detailed view
+  const [expandedRows, setExpandedRows] = useState<Set<number>>(new Set());
 
   // Fetch logs
   const fetchLogs = async () => {
@@ -107,6 +174,17 @@ export default function AllLogs() {
   const handleSearchResults = (searchResults: LogEntry[], query: SearchQuery) => {
     setFilteredLogs(searchResults);
     setActiveSearchQuery(query);
+  };
+
+  // Toggle expanded row
+  const toggleRowExpanded = (index: number) => {
+    const newExpanded = new Set(expandedRows);
+    if (newExpanded.has(index)) {
+      newExpanded.delete(index);
+    } else {
+      newExpanded.add(index);
+    }
+    setExpandedRows(newExpanded);
   };
 
   // Get unit statistics
@@ -299,36 +377,79 @@ export default function AllLogs() {
                           );
                         }
 
-                        return logsToShow.map((log, index) => (
-                          <tr key={index} className="hover:bg-slate-50 dark:hover:bg-slate-700">
-                            <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
-                              <div className="flex flex-col">
-                                <span>{new Date(log.server_received_at || log.time).toLocaleTimeString()}</span>
-                                <span className="text-xs text-slate-500 dark:text-slate-400">
-                                  {formatTimeSince(log.server_received_at || log.time)}
-                                </span>
-                              </div>
-                            </td>
-                            <td className="px-4 py-3">
-                              <button
-                                onClick={() => navigate(`/unit/${log.origin?.id}`)}
-                                className="text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 font-medium"
+                        return logsToShow.map((log, index) => {
+                          const isExpanded = expandedRows.has(index);
+                          const messageType = log.msg?.type_ || 'Unknown';
+
+                          return (
+                            <React.Fragment key={index}>
+                              <tr
+                                className="hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+                                onClick={() => toggleRowExpanded(index)}
                               >
-                                {log.origin?.id || 'Unknown'}
-                              </button>
-                            </td>
-                            <td className="px-4 py-3">
-                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200">
-                                {log.msg?.type_ || 'Unknown'}
-                              </span>
-                            </td>
-                            <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
-                              <div className="max-w-md truncate">
-                                {JSON.stringify(log.msg)}
-                              </div>
-                            </td>
-                          </tr>
-                        ));
+                                <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
+                                  <div className="flex flex-col">
+                                    <span>{new Date(log.server_received_at || log.time).toLocaleTimeString()}</span>
+                                    <span className="text-xs text-slate-500 dark:text-slate-400">
+                                      {formatTimeSince(log.server_received_at || log.time)}
+                                    </span>
+                                  </div>
+                                </td>
+                                <td className="px-4 py-3">
+                                  <button
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      navigate(`/unit/${log.origin?.id}`);
+                                    }}
+                                    className="text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 font-medium"
+                                  >
+                                    {log.origin?.id || 'Unknown'}
+                                  </button>
+                                </td>
+                                <td className="px-4 py-3">
+                                  <div className="flex items-center space-x-2">
+                                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${getMessageTypeColors(messageType)}`}>
+                                      {messageType}
+                                    </span>
+                                    {isExpanded ? (
+                                      <ChevronDown className="w-4 h-4 text-slate-400" />
+                                    ) : (
+                                      <ChevronRight className="w-4 h-4 text-slate-400" />
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
+                                  <div className="max-w-md">
+                                    {getMessageSummary(log.msg)}
+                                  </div>
+                                </td>
+                              </tr>
+                              {isExpanded && (
+                                <tr className="bg-slate-50 dark:bg-slate-800">
+                                  <td colSpan={4} className="px-4 py-4">
+                                    <div className="bg-white dark:bg-slate-900 rounded-lg p-4 border border-slate-200 dark:border-slate-700">
+                                      <h4 className="text-sm font-medium text-slate-900 dark:text-slate-100 mb-2">
+                                        Full Message Details
+                                      </h4>
+                                      <pre className="text-xs text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 p-3 rounded overflow-x-auto">
+                                        {JSON.stringify(log.msg, null, 2)}
+                                      </pre>
+                                      <div className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+                                        <div><strong>Device Time:</strong> {log.time}</div>
+                                        {log.server_received_at && (
+                                          <div><strong>Server Received:</strong> {log.server_received_at}</div>
+                                        )}
+                                        {log.dest && (
+                                          <div><strong>Destination:</strong> {JSON.stringify(log.dest)}</div>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </td>
+                                </tr>
+                              )}
+                            </React.Fragment>
+                          );
+                        });
                       })()}
                     </tbody>
                   </table>

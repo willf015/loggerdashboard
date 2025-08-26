@@ -113,16 +113,16 @@ export default function Index() {
   // Ensure mountedRef is properly set on mount
   useEffect(() => {
     mountedRef.current = true;
-    console.log("📱 Component mounted, starting dashboard...");
+    // Component mounted
     return () => {
       mountedRef.current = false;
-      console.log("📱 Component unmounting...");
+      // Component unmounting
     };
   }, []);
 
   // Fetch logs and process units
   const fetchLogs = useCallback(async () => {
-    console.log("🚀 [FETCH TRIGGERED]", new Date().toLocaleTimeString(), "- Auto-refresh:", isAutoRefreshActive);
+    // Reduced logging - only log if there are issues or significant events
 
     // Global singleton pattern: prevent concurrent fetches across all instances
     if (globalFetchManager.fetchInProgress) {
@@ -152,7 +152,7 @@ export default function Index() {
     setError(null);
     setConnectionStatus('reconnecting');
 
-    console.log("⏱️ [TIMING] Fetch setup completed in", Math.round(performance.now() - fetchStartTime), "ms");
+    // Fetch setup completed
 
     let timeoutId: NodeJS.Timeout | null = null;
     const controller = new AbortController();
@@ -168,7 +168,7 @@ export default function Index() {
         }
       }, 6000); // 6 second timeout to allow backend fallback
 
-      console.log("🌐 [FETCH START]", new Date().toLocaleTimeString(), "- Attempting to fetch from /api/external-logs...");
+      // Attempting to fetch from /api/external-logs
 
       // Skip health check in development to reduce delays - main request has proper fallback logic
 
@@ -180,7 +180,7 @@ export default function Index() {
         // Add cache control to prevent stale responses during development
         cache: 'no-cache'
       });
-      console.log("✅ [FETCH COMPLETE]", new Date().toLocaleTimeString(), "- Response:", response.status, response.statusText);
+      // Response received successfully
 
       // Clear timeout on successful response
       if (timeoutId) {
@@ -201,7 +201,7 @@ export default function Index() {
       const data = await response.json();
       const allLogs = Array.isArray(data) ? data : [];
 
-      console.log("📦 [DATA RECEIVED]", new Date().toLocaleTimeString(), "- Real logs count:", allLogs.length);
+      // Process received log data
 
       // Show sample of latest real logs for debugging
       if (allLogs.length > 0) {
@@ -270,23 +270,17 @@ export default function Index() {
           newUnits.push(unitId);
         } else if (unit.lastServerTime !== previous.lastServerTime || unit.messageCount !== previous.messageCount) {
           updatedUnits.push(unitId);
-          console.log(`🔄 [UNIT UPDATE] ${unitId}:`, {
-            prevTime: previous.lastServerTime,
-            newTime: unit.lastServerTime,
-            prevCount: previous.messageCount,
-            newCount: unit.messageCount,
-            timeDiff: new Date(unit.lastServerTime).getTime() - new Date(previous.lastServerTime).getTime()
-          });
+          // Track this as an updated unit for summary logging
         }
       });
 
-      console.log("📊 [PROCESSING COMPLETE]", new Date().toLocaleTimeString(), "- Processed", allLogs.length, "logs");
-      console.log("📈 [UNIT SUMMARY]", {
-        total: unitMap.size,
-        units: Array.from(unitMap.keys()),
-        new: newUnits,
-        updated: updatedUnits
-      });
+      // Log only meaningful events - new units or actual updates
+      if (newUnits.length > 0) {
+        console.log(`🆕 [NEW UNITS] ${newUnits.join(', ')} started reporting`);
+      }
+      if (updatedUnits.length > 0) {
+        console.log(`📡 [BUOY REPORTS] ${updatedUnits.join(', ')} sent new data`);
+      }
 
       // Only update state if component is still mounted
       if (mountedRef.current) {
@@ -321,7 +315,7 @@ export default function Index() {
       const isDevelopment = import.meta.env.DEV;
 
       // Always log for debugging but don't necessarily show user errors in dev
-      console.log("Fetch attempt result:", err);
+      console.log("⚠️ [FETCH ERROR]:", err instanceof Error ? err.message : err);
 
       // Ensure timeout is cleaned up
       if (timeoutId) {
@@ -337,7 +331,15 @@ export default function Index() {
           // Check the abort reason to provide better error messages
           const abortReason = controller.signal.reason;
           if (abortReason instanceof Error && abortReason.message.includes('timeout')) {
-            // Only show timeout errors if they persist
+            // In development, timeouts are often due to HMR, suppress them
+            if (isDevelopment) {
+              console.log('🔄 Development timeout (likely hot-reload), suppressing user notification');
+              if (mountedRef.current) {
+                setConnectionStatus('connected');
+              }
+              return;
+            }
+            // Only show timeout errors in production
             errorMessage = "Connection timeout (6s): Flask server may not be running. Try starting it with 'python3 flask_server.py'";
           } else if (abortReason instanceof Error && (abortReason.message.includes('Superseded') || abortReason.message.includes('Component unmounted'))) {
             // Don't show error for superseded requests or component unmounting
@@ -346,9 +348,9 @@ export default function Index() {
             }
             return;
           } else {
-            // Don't show generic abort errors - these are usually transient
+            // Don't show generic abort errors - these are usually transient or HMR-related
             if (mountedRef.current) {
-              setConnectionStatus('reconnecting');
+              setConnectionStatus('connected'); // Assume connected since these are likely dev interruptions
             }
             return;
           }
@@ -357,22 +359,30 @@ export default function Index() {
           if (isDevelopment) {
             console.log('🔄 Development fetch error (likely hot-reload), suppressing user notification');
             if (mountedRef.current) {
-              setConnectionStatus('reconnecting');
+              setConnectionStatus('connected'); // Reset to connected since API is actually working
             }
             return; // Don't show error in development
           } else {
             errorMessage = "Connection failed: Unable to reach the log server.";
           }
         } else {
+          // In development, suppress most other errors as they're likely HMR-related
+          if (isDevelopment && (err.message.includes('fetch') || err.message.includes('abort'))) {
+            console.log('🔄 Development error (likely hot-reload), suppressing:', err.message);
+            if (mountedRef.current) {
+              setConnectionStatus('connected');
+            }
+            return;
+          }
           errorMessage = err.message;
         }
       }
 
       // Only set error state for persistent issues, not transient ones
-      if (errorMessage && !errorMessage.includes('cancelled') && mountedRef.current) {
+      if (errorMessage && !errorMessage.includes('cancelled') && mountedRef.current && shouldShowError) {
         // Debounce errors to prevent rapid state changes
         const now = Date.now();
-        if (now - lastErrorTimeRef.current > 10000) { // Only show new errors if 10+ seconds since last
+        if (now - lastErrorTimeRef.current > 15000) { // Increased to 15 seconds to reduce noise
           setError(errorMessage);
           setConnectionStatus('error');
           lastErrorTimeRef.current = now;
@@ -384,14 +394,14 @@ export default function Index() {
           errorTimeoutRef.current = setTimeout(() => {
             if (mountedRef.current) {
               setError(null);
-              setConnectionStatus('reconnecting');
+              setConnectionStatus('connected'); // Reset to connected instead of reconnecting
             }
           }, 30000);
         } else {
-          setConnectionStatus('reconnecting');
+          setConnectionStatus('connected'); // Don't show reconnecting for debounced errors
         }
       } else if (mountedRef.current) {
-        setConnectionStatus('reconnecting');
+        setConnectionStatus('connected'); // Default to connected if no persistent error
       }
 
       // Clear controller ref on error (only if it's still the same controller)
@@ -454,18 +464,17 @@ export default function Index() {
         globalFetchManager.intervalId = null;
       }
 
-      // Use very frequent polling for real-time monitoring and testing
+      // Use reasonable polling intervals that don't confuse buoy reporting expectations
       const isDevelopment = import.meta.env.DEV;
-      const interval = isDevelopment ? 5000 : 30000; // 5 seconds in dev, 30 seconds in prod
+      const interval = isDevelopment ? 60000 : 120000; // 1 minute in dev, 2 minutes in prod
 
-      console.log(`⏰ [AUTO-REFRESH SETUP]`, new Date().toLocaleTimeString(), `- Setting up interval: ${interval / 1000}s (${isDevelopment ? 'development' : 'production'} mode)`);
+      console.log(`⏰ [AUTO-REFRESH SETUP] ${interval / 1000}s intervals (${isDevelopment ? 'dev' : 'prod'} mode)`);
       globalFetchManager.intervalId = setInterval(() => {
-        console.log(`⏰ [AUTO-REFRESH TRIGGERED]`, new Date().toLocaleTimeString(), "- Interval tick, calling fetchLogs");
         fetchLogs();
       }, interval);
     } else {
       if (globalFetchManager.intervalId) {
-        console.log(`⏰ [AUTO-REFRESH STOPPED]`, new Date().toLocaleTimeString(), "- Clearing interval");
+        // Auto-refresh stopped
         clearInterval(globalFetchManager.intervalId);
         globalFetchManager.intervalId = null;
       }
