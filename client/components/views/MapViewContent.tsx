@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { MapContainer, TileLayer, Marker, Popup, Polyline } from 'react-leaflet';
-import { RefreshCw, Loader2, AlertCircle } from 'lucide-react';
+import { RefreshCw, Loader2, AlertCircle, ExternalLink } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useAuth } from '@/hooks/useAuth';
@@ -59,6 +60,7 @@ const CHARLESTON_CENTER: [number, number] = [32.7767, -79.9311];
 
 export default function MapViewContent() {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [unitsGPSData, setUnitsGPSData] = useState<UnitGPSData[]>([]);
   const [loading, setLoading] = useState(true);
@@ -70,6 +72,11 @@ export default function MapViewContent() {
   // Refs for cleanup and error handling
   const mountedRef = useRef(true);
   const controllerRef = useRef<AbortController | null>(null);
+
+  // Navigation function
+  const handleViewUnitDetails = (unitId: string) => {
+    navigate(`/unit/${unitId}`);
+  };
 
   // Helper function to get auth token for API calls
   const getAuthToken = () => {
@@ -602,7 +609,7 @@ export default function MapViewContent() {
                         icon={icon}
                       >
                         <Popup>
-                          <div className="space-y-2">
+                          <div className="space-y-3">
                             <div className="font-semibold text-lg">
                               {getUnitDisplayName(unit.unitId)}
                               {isOverride && (
@@ -634,6 +641,14 @@ export default function MapViewContent() {
                                 </div>
                               )}
                             </div>
+                            <Button
+                              onClick={() => handleViewUnitDetails(unit.unitId)}
+                              size="sm"
+                              className="w-full flex items-center space-x-2"
+                            >
+                              <ExternalLink className="w-4 h-4" />
+                              <span>View Details</span>
+                            </Button>
                           </div>
                         </Popup>
                       </Marker>
@@ -660,27 +675,31 @@ export default function MapViewContent() {
           <CardHeader>
             <CardTitle>Unit List</CardTitle>
             <CardDescription>
-              All units with GPS data ({unitsGPSData.length} total)
+              All units with GPS data ({unitsGPSData.length} total) - Click any unit to view detailed information
             </CardDescription>
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {unitsGPSData.map((unit) => {
                 const isRecent = isRecentPosition(unit.latestPosition.time);
-                
+
                 return (
-                  <div 
+                  <div
                     key={unit.unitId}
-                    className={`p-4 rounded-lg border-2 ${
-                      unit.unitType === 'buoy' 
-                        ? 'border-blue-200 dark:border-blue-700 bg-blue-50 dark:bg-blue-900/20' 
-                        : 'border-purple-200 dark:border-purple-700 bg-purple-50 dark:bg-purple-900/20'
+                    onClick={() => handleViewUnitDetails(unit.unitId)}
+                    className={`p-4 rounded-lg border-2 cursor-pointer transition-all duration-200 hover:scale-105 hover:shadow-lg ${
+                      unit.unitType === 'buoy'
+                        ? 'border-blue-200 dark:border-blue-700 bg-blue-50 dark:bg-blue-900/20 hover:border-blue-300 dark:hover:border-blue-600'
+                        : 'border-purple-200 dark:border-purple-700 bg-purple-50 dark:bg-purple-900/20 hover:border-purple-300 dark:hover:border-purple-600'
                     } ${isRecent ? 'shadow-md' : 'opacity-75'}`}
                   >
                     <div className="flex items-center justify-between mb-2">
-                      <h3 className="font-semibold text-slate-900 dark:text-slate-100">{getUnitDisplayName(unit.unitId)}</h3>
+                      <div className="flex items-center space-x-2">
+                        <h3 className="font-semibold text-slate-900 dark:text-slate-100">{getUnitDisplayName(unit.unitId)}</h3>
+                        <ExternalLink className="w-3 h-3 text-slate-400 dark:text-slate-500" />
+                      </div>
                       <div className={`w-3 h-3 rounded-full ${
-                        isRecent 
+                        isRecent
                           ? (unit.unitType === 'buoy' ? 'bg-blue-500' : 'bg-purple-500')
                           : 'bg-gray-400'
                       }`}></div>

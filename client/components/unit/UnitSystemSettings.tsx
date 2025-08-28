@@ -9,6 +9,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { Save, MapPin, Network, Settings, AlertTriangle, CheckCircle, Shield, Image, Upload, X, Mail } from 'lucide-react';
+import { authenticatedPost, handleApiResponse } from '@/lib/api';
 
 interface UnitGPSOverride {
   unitId: string;
@@ -408,22 +409,12 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
     setTestEmailStatus('idle');
 
     try {
-      const response = await fetch('/api/email-alerts/test', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          unitId,
-          emailAddress: emailAddress.trim()
-        })
+      const response = await authenticatedPost('/api/email-alerts/test', {
+        unitId,
+        emailAddress: emailAddress.trim()
       });
 
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-
-      const result = await response.json();
+      const result = await handleApiResponse(response);
 
       if (result.success) {
         setTestEmailStatus('success');

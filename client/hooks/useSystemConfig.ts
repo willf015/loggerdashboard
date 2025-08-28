@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { SYSTEM_CONFIG_ENDPOINTS } from '@shared/system-config';
+import { authenticatedGet, authenticatedPost, handleApiResponse } from '@/lib/api';
 
 interface UseSystemConfigReturn {
   tideConfig: any;
@@ -26,11 +27,8 @@ export function useSystemConfig(): UseSystemConfigReturn {
 
     // Fetch tide configuration
     try {
-      const tideResponse = await fetch('/api/system-config/tide');
-      if (!tideResponse.ok) {
-        throw new Error(`Tide config: ${tideResponse.statusText}`);
-      }
-      const tideData = await tideResponse.json();
+      const tideResponse = await authenticatedGet('/api/system-config/tide');
+      const tideData = await handleApiResponse(tideResponse);
       setTideConfig(tideData);
       console.log('✅ Tide configuration loaded successfully');
     } catch (err) {
@@ -45,24 +43,10 @@ export function useSystemConfig(): UseSystemConfigReturn {
 
     // Fetch logging configuration (optional - don't fail if this endpoint has issues)
     try {
-      const loggingResponse = await fetch('/api/system-config/logging');
-      if (!loggingResponse.ok) {
-        // Check if it's our proxy returning an error message
-        try {
-          const errorData = await loggingResponse.json();
-          if (errorData.error) {
-            console.warn('⚠️ External API error for logging config:', errorData.error);
-          }
-        } catch {
-          // Response is not JSON, just log the status
-          console.warn('⚠️ Logging config endpoint not available:', loggingResponse.statusText);
-        }
-        setLoggingConfig(null);
-      } else {
-        const loggingData = await loggingResponse.json();
-        setLoggingConfig(loggingData);
-        console.log('✅ Logging configuration loaded successfully');
-      }
+      const loggingResponse = await authenticatedGet('/api/system-config/logging');
+      const loggingData = await handleApiResponse(loggingResponse);
+      setLoggingConfig(loggingData);
+      console.log('✅ Logging configuration loaded successfully');
     } catch (err) {
       console.warn('⚠️ Logging config fetch error (non-critical):', err);
       setLoggingConfig(null);
@@ -78,36 +62,14 @@ export function useSystemConfig(): UseSystemConfigReturn {
   }, []);
 
   const updateTideConfig = async (data: any) => {
-    const response = await fetch('/api/system-config/tide', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(data),
-    });
-
-    if (!response.ok) {
-      throw new Error(`Failed to update tide config: ${response.statusText}`);
-    }
-
-    const updatedData = await response.json();
+    const response = await authenticatedPost('/api/system-config/tide', data);
+    const updatedData = await handleApiResponse(response);
     setTideConfig(updatedData);
   };
 
   const updateLoggingConfig = async (data: any) => {
-    const response = await fetch('/api/system-config/logging', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(data),
-    });
-
-    if (!response.ok) {
-      throw new Error(`Failed to update logging config: ${response.statusText}`);
-    }
-
-    const updatedData = await response.json();
+    const response = await authenticatedPost('/api/system-config/logging', data);
+    const updatedData = await handleApiResponse(response);
     setLoggingConfig(updatedData);
   };
 

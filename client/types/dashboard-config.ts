@@ -9,6 +9,11 @@ export interface BatteryConfig {
   };
 }
 
+export interface ActivityTimeoutConfig {
+  yellowThresholdMinutes: number; // When to show yellow (warning)
+  redThresholdMinutes: number;    // When to show red (inactive)
+}
+
 export interface UnitGroupConfig {
   id: string;
   name: string;
@@ -39,6 +44,7 @@ export interface DashboardConfig {
     useGrayscale: boolean;
   };
   batteryConfig: BatteryConfig;
+  activityTimeoutConfig: ActivityTimeoutConfig;
 }
 
 // Battery percentage calculation function
@@ -81,6 +87,10 @@ export const DEFAULT_DASHBOARD_CONFIG: DashboardConfig = {
     startOpacity: 1.0,
     endOpacity: 0.4,
     useGrayscale: true,
+  },
+  activityTimeoutConfig: {
+    yellowThresholdMinutes: 15, // Show yellow warning after 15 minutes
+    redThresholdMinutes: 30,    // Show red inactive after 30 minutes
   },
   unitGroups: [
     {

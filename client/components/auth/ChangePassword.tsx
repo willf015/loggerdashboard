@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui
 import { Alert, AlertDescription } from '../ui/alert';
 import { Eye, EyeOff, Lock } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
+import { authenticatedPost, handleApiResponse } from '@/lib/api';
 
 export function ChangePassword() {
   const { user } = useAuth();
@@ -41,22 +42,14 @@ export function ChangePassword() {
     }
 
     try {
-      const token = localStorage.getItem('auth_token');
-      const response = await fetch('/api/auth/change-password', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          currentPassword: formData.currentPassword,
-          newPassword: formData.newPassword,
-        }),
+      const response = await authenticatedPost('/api/auth/change-password', {
+        currentPassword: formData.currentPassword,
+        newPassword: formData.newPassword,
       });
 
-      const data = await response.json();
+      const data = await handleApiResponse(response);
 
-      if (response.ok && data.success) {
+      if (data.success) {
         setMessage({ type: 'success', text: 'Password changed successfully!' });
         setFormData({ currentPassword: '', newPassword: '', confirmPassword: '' });
       } else {

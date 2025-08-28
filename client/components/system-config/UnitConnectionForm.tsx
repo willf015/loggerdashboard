@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Loader2, Wifi, WifiOff, TestTube, Save, RefreshCw } from 'lucide-react';
+import { authenticatedGet, authenticatedPost, handleApiResponse } from '@/lib/api';
 
 interface UnitConnectionFormProps {
   onConnectionTest?: (success: boolean) => void;
@@ -23,12 +24,10 @@ export function UnitConnectionForm({ onConnectionTest }: UnitConnectionFormProps
   useEffect(() => {
     const loadSettings = async () => {
       try {
-        const response = await fetch('/api/unit-connection');
-        if (response.ok) {
-          const settings = await response.json();
-          setUnitIP(settings.ip);
-          setUnitPort(settings.port);
-        }
+        const response = await authenticatedGet('/api/unit-connection');
+        const settings = await handleApiResponse(response);
+        setUnitIP(settings.ip);
+        setUnitPort(settings.port);
       } catch (error) {
         console.error('Failed to load unit connection settings:', error);
         // Fallback to localStorage
@@ -51,13 +50,7 @@ export function UnitConnectionForm({ onConnectionTest }: UnitConnectionFormProps
       console.log('📤 Sending test request to backend...');
 
       // Use the backend test endpoint
-      const response = await fetch('/api/unit-connection/test', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ ip: unitIP, port: unitPort }),
-      });
+      const response = await authenticatedPost('/api/unit-connection/test', { ip: unitIP, port: unitPort });
 
       console.log(`📥 Received response: ${response.status} ${response.statusText}`);
       console.log('🔍 Response headers:', Object.fromEntries(response.headers.entries()));
@@ -113,27 +106,8 @@ export function UnitConnectionForm({ onConnectionTest }: UnitConnectionFormProps
     setSaving(true);
     try {
       // Save to backend
-      const response = await fetch('/api/unit-connection', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ ip: unitIP, port: unitPort }),
-      });
-
-      if (!response.ok) {
-        let errorMessage = `HTTP ${response.status}: ${response.statusText}`;
-        try {
-          const errorText = await response.text();
-          if (errorText.trim()) {
-            const errorData = JSON.parse(errorText);
-            errorMessage = errorData.message || errorData.error || errorMessage;
-          }
-        } catch {
-          // If we can't parse the error response, use the default message
-        }
-        throw new Error(errorMessage);
-      }
+      const response = await authenticatedPost('/api/unit-connection', { ip: unitIP, port: unitPort });
+      await handleApiResponse(response);
 
       // Also save to localStorage as backup
       localStorage.setItem('unitIP', unitIP);

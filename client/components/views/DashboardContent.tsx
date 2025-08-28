@@ -1,5 +1,5 @@
-import React from 'react';
-import { AlertCircle, Battery, RefreshCw, MapPinOff, MapPin, Shield, Radar, Clock } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { AlertCircle, Battery, RefreshCw, MapPinOff, MapPin, Shield, Radar, Clock, Thermometer, Droplets, Wind, Gauge } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DashboardConfig, getUnitGroup, interpolateColor, calculateBatteryPercentage } from '@/types/dashboard-config';
 import { getUnitNickname, isUnitOutsideGeofence, getUnitGeofence, getUnitIcon } from '@/components/unit/UnitSystemSettings';
@@ -120,6 +120,53 @@ const getLatestSensorData = (unitId: string, logs: any[]): { detectionCount: num
   };
 };
 
+// Get latest weather data for a unit from logs
+const getLatestWeatherData = (unitId: string, logs: any[]): {
+  temperature?: number;
+  humidity?: number;
+  pressure?: number;
+  wind_speed?: number;
+  wind_direction?: number;
+  wind_gust?: number;
+  rainfall?: number;
+  solar_radiation?: number;
+  uv_index?: number;
+  dewpoint?: number;
+  heat_index?: number;
+  wind_chill?: number;
+  timestamp: string;
+} | null => {
+  const unitWeatherMessages = logs
+    .filter(log =>
+      log.origin?.id === unitId &&
+      log.msg?.type_ === 'MaximetMessage'
+    )
+    .sort((a, b) => new Date(b.server_received_at || b.time).getTime() - new Date(a.server_received_at || a.time).getTime());
+
+  if (unitWeatherMessages.length === 0) {
+    return null;
+  }
+
+  const latestWeather = unitWeatherMessages[0];
+  const msg = latestWeather.msg;
+
+  return {
+    temperature: msg.temperature !== undefined ? parseFloat(msg.temperature) : undefined,
+    humidity: msg.humidity !== undefined ? parseFloat(msg.humidity) : undefined,
+    pressure: msg.pressure !== undefined ? parseFloat(msg.pressure) : undefined,
+    wind_speed: msg.wind_speed !== undefined ? parseFloat(msg.wind_speed) : undefined,
+    wind_direction: msg.wind_direction !== undefined ? parseFloat(msg.wind_direction) : undefined,
+    wind_gust: msg.wind_gust !== undefined ? parseFloat(msg.wind_gust) : undefined,
+    rainfall: msg.rainfall !== undefined ? parseFloat(msg.rainfall) : undefined,
+    solar_radiation: msg.solar_radiation !== undefined ? parseFloat(msg.solar_radiation) : undefined,
+    uv_index: msg.uv_index !== undefined ? parseFloat(msg.uv_index) : undefined,
+    dewpoint: msg.dewpoint !== undefined ? parseFloat(msg.dewpoint) : undefined,
+    heat_index: msg.heat_index !== undefined ? parseFloat(msg.heat_index) : undefined,
+    wind_chill: msg.wind_chill !== undefined ? parseFloat(msg.wind_chill) : undefined,
+    timestamp: latestWeather.server_received_at || latestWeather.time
+  };
+};
+
 // Format GPS coordinates for display
 const formatGPSCoordinates = (gps: { latitude: number; longitude: number } | null): string => {
   if (!gps) return 'No GPS';
@@ -166,6 +213,9 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
   // Use the time since hook for live updating display
   const timeSinceLastReport = useTimeSince(unit.lastServerTime);
 
+  // Weather cycling state
+  const [currentWeatherIndex, setCurrentWeatherIndex] = useState(0);
+
   // Get battery information
   const latestVoltage = getLatestVoltage(unit.id, logs);
   const batteryPercentage = latestVoltage ? calculateBatteryPercentage(latestVoltage, dashboardConfig.batteryConfig) : null;
@@ -185,15 +235,51 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
   // Get sensor data
   const sensorData = getLatestSensorData(unit.id, logs);
 
+  // Get weather data
+  const weatherData = getLatestWeatherData(unit.id, logs);
+
+  // Weather attributes for cycling
+  const weatherAttributes = weatherData ? [
+    { key: 'temperature', label: 'Temp', unit: '°C', icon: Thermometer, color: 'text-orange-600 dark:text-orange-400' },
+    { key: 'humidity', label: 'Humidity', unit: '%', icon: Droplets, color: 'text-blue-600 dark:text-blue-400' },
+    { key: 'wind_speed', label: 'Wind', unit: 'm/s', icon: Wind, color: 'text-emerald-600 dark:text-emerald-400' },
+    { key: 'pressure', label: 'Pressure', unit: 'hPa', icon: Gauge, color: 'text-purple-600 dark:text-purple-400' }
+  ].filter(attr => {
+    const value = weatherData[attr.key as keyof typeof weatherData];
+    return value !== undefined && value !== null && value !== 0;
+  }) : [];
+
+  // Cycling effect for weather data
+  useEffect(() => {
+    if (weatherAttributes.length <= 1) return;
+
+    const interval = setInterval(() => {
+      setCurrentWeatherIndex((prev) => (prev + 1) % weatherAttributes.length);
+    }, 15000); // 15 seconds
+
+    return () => clearInterval(interval);
+  }, [weatherAttributes.length]);
+
+  // Reset index if available attributes change
+  useEffect(() => {
+    if (currentWeatherIndex >= weatherAttributes.length) {
+      setCurrentWeatherIndex(0);
+    }
+  }, [weatherAttributes.length, currentWeatherIndex]);
+
   // Get custom icon for unit
   const customIcon = getUnitIcon(unit.id);
 
-  // Determine status color based on time
+  // Get timeout thresholds from config
+  const yellowThresholdMs = (dashboardConfig.activityTimeoutConfig?.yellowThresholdMinutes || 15) * 60 * 1000;
+  const redThresholdMs = (dashboardConfig.activityTimeoutConfig?.redThresholdMinutes || 30) * 60 * 1000;
+
+  // Determine status color based on configurable time thresholds
   let statusColor = 'text-green-600 dark:text-green-400'; // Recent
-  if (timeDiffMs > 300000 && timeDiffMs < 600000) {
-    statusColor = 'text-amber-600 dark:text-amber-400'; // Warning (5-10 min)
-  } else if (timeDiffMs >= 600000) {
-    statusColor = 'text-red-600 dark:text-red-400'; // Inactive (10+ min)
+  if (timeDiffMs >= yellowThresholdMs && timeDiffMs < redThresholdMs) {
+    statusColor = 'text-amber-600 dark:text-amber-400'; // Warning
+  } else if (timeDiffMs >= redThresholdMs) {
+    statusColor = 'text-red-600 dark:text-red-400'; // Inactive
   }
 
   // Battery status color with modern palette
@@ -217,7 +303,7 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
           className={`relative overflow-hidden rounded-lg shadow-sm hover:shadow-md border-2 transition-all duration-200 h-[80px] flex flex-col ${hasActiveAlert ? 'message-alert' : ''}`}
           style={{
             backgroundColor: (group.colors.background.startsWith('#') ? group.colors.background : group.icon.backgroundColor) + '20',
-            borderColor: timeDiffMs < 300000 ? '#10b981' : timeDiffMs < 600000 ? '#f59e0b' : '#ef4444'
+            borderColor: timeDiffMs < yellowThresholdMs ? '#10b981' : timeDiffMs < redThresholdMs ? '#f59e0b' : '#ef4444'
           }}
         >
           {/* Message alert ring effect */}
@@ -226,7 +312,7 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
           <div
             className="absolute top-0 left-0 right-0 h-0.5"
             style={{
-              backgroundColor: timeDiffMs < 300000 ? '#10b981' : timeDiffMs < 600000 ? '#f59e0b' : '#ef4444'
+              backgroundColor: timeDiffMs < yellowThresholdMs ? '#10b981' : timeDiffMs < redThresholdMs ? '#f59e0b' : '#ef4444'
             }}
           />
 
@@ -258,8 +344,8 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
               {/* Status dot */}
               <div
                 className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${
-                  timeDiffMs < 300000 ? 'bg-green-500' :
-                  timeDiffMs < 600000 ? 'bg-amber-500' : 'bg-red-500'
+                  timeDiffMs < yellowThresholdMs ? 'bg-green-500' :
+                  timeDiffMs < redThresholdMs ? 'bg-amber-500' : 'bg-red-500'
                 }`}
               />
             </div>
@@ -305,6 +391,21 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
                     </span>
                   </div>
                 )}
+
+                {/* Weather indicator */}
+                {weatherAttributes.length > 0 && (() => {
+                  const currentAttr = weatherAttributes[currentWeatherIndex];
+                  const value = weatherData![currentAttr.key as keyof typeof weatherData] as number;
+                  const Icon = currentAttr.icon;
+                  return (
+                    <div className="flex items-center space-x-0.5 flex-shrink-0">
+                      <Icon className={`w-2.5 h-2.5 ${currentAttr.color}`} />
+                      <span className={`text-xs font-medium ${currentAttr.color}`}>
+                        {value.toFixed(currentAttr.key === 'humidity' ? 0 : 1)}{currentAttr.unit}
+                      </span>
+                    </div>
+                  );
+                })()}
 
                 {/* Geofence alert indicator */}
                 {geofenceStatus === 'outside' && (
@@ -352,9 +453,9 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
         <div
           className="absolute top-0 left-0 right-0 h-1"
           style={{
-            background: timeDiffMs < 300000 ?
+            background: timeDiffMs < yellowThresholdMs ?
               'linear-gradient(90deg, #10b981 0%, #34d399 100%)' :
-              timeDiffMs < 600000 ?
+              timeDiffMs < redThresholdMs ?
               'linear-gradient(90deg, #f59e0b 0%, #fbbf24 100%)' :
               'linear-gradient(90deg, #ef4444 0%, #f87171 100%)'
           }}
@@ -410,109 +511,113 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
             <div className="flex items-center space-x-1">
               <div
                 className={`w-2 h-2 rounded-full ${
-                  timeDiffMs < 300000 ? 'bg-green-500 animate-pulse' :
-                  timeDiffMs < 600000 ? 'bg-amber-500' : 'bg-red-500'
+                  timeDiffMs < yellowThresholdMs ? 'bg-green-500 animate-pulse' :
+                  timeDiffMs < redThresholdMs ? 'bg-amber-500' : 'bg-red-500'
                 }`}
               />
             </div>
           </div>
 
-          {/* Status Grid - Flexible space */}
+          {/* Status Grid - Dynamic stacking */}
           <div className="flex flex-col space-y-2 flex-1">
-            {/* Time Since Last Report - Fixed height slot */}
-            <div className="h-8">
-              <div className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-700/50 h-full">
-                <div className="flex items-center space-x-2">
-                  <Clock className={`w-4 h-4 ${statusColor}`} />
-                  <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                    Last Report
-                  </span>
-                </div>
-                <span className={`text-xs font-bold ${statusColor}`}>
-                  {timeSinceLastReport}
+            {/* Time Since Last Report - Always shown */}
+            <div className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-700/50">
+              <div className="flex items-center space-x-2">
+                <Clock className={`w-4 h-4 ${statusColor}`} />
+                <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                  Last Report
                 </span>
               </div>
+              <span className={`text-xs font-bold ${statusColor}`}>
+                {timeSinceLastReport}
+              </span>
             </div>
 
-            {/* Battery Status - Fixed height slot */}
-            <div className="h-10">
-              {dashboardConfig.batteryConfig.enabled && batteryPercentage !== null ? (
-                <div className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-700/50 h-full">
+            {/* Weather Data - High priority, only if available */}
+            {weatherAttributes.length > 0 && (() => {
+              const currentAttr = weatherAttributes[currentWeatherIndex];
+              const value = weatherData![currentAttr.key as keyof typeof weatherData] as number;
+              const Icon = currentAttr.icon;
+              return (
+                <div className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-700/50">
                   <div className="flex items-center space-x-2">
-                    <Battery
-                      className={`w-4 h-4 ${getBatteryColor(batteryPercentage)}`}
-                      fill="currentColor"
-                    />
+                    <Icon className={`w-4 h-4 ${currentAttr.color}`} />
                     <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                      Battery
+                      {currentAttr.label}
                     </span>
                   </div>
-                  <span className={`text-sm font-bold ${getBatteryColor(batteryPercentage)}`}>
-                    {Math.round(batteryPercentage)}%
+                  <span className={`text-xs font-mono ${currentAttr.color}`}>
+                    {value.toFixed(currentAttr.key === 'humidity' ? 0 : 1)}{currentAttr.unit}
                   </span>
                 </div>
-              ) : (
-                <div className="h-full" />
-              )}
-            </div>
+              );
+            })()}
 
-            {/* Combined GPS Status and Coordinates - Fixed height slot */}
-            <div className="h-8">
-              <div className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-700/50 h-full">
+            {/* Battery Status - Only if enabled and available */}
+            {dashboardConfig.batteryConfig.enabled && batteryPercentage !== null && (
+              <div className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-700/50">
                 <div className="flex items-center space-x-2">
-                  {gpsStatus === 'good' ? (
-                    <MapPin className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                  ) : (
-                    <MapPinOff className="w-4 h-4 text-red-600 dark:text-red-400" />
-                  )}
+                  <Battery
+                    className={`w-4 h-4 ${getBatteryColor(batteryPercentage)}`}
+                    fill="currentColor"
+                  />
                   <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                    GPS
+                    Battery
                   </span>
                 </div>
-                <span className={`text-xs font-mono ${
-                  gpsStatus === 'good'
-                    ? 'text-slate-700 dark:text-slate-300'
-                    : 'text-red-600 dark:text-red-400'
-                }`}>
-                  {formatGPSCoordinates(gpsCoordinates)}
+                <span className={`text-sm font-bold ${getBatteryColor(batteryPercentage)}`}>
+                  {Math.round(batteryPercentage)}%
                 </span>
               </div>
+            )}
+
+            {/* GPS Status - Always shown */}
+            <div className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-700/50">
+              <div className="flex items-center space-x-2">
+                {gpsStatus === 'good' ? (
+                  <MapPin className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                ) : (
+                  <MapPinOff className="w-4 h-4 text-red-600 dark:text-red-400" />
+                )}
+                <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                  GPS
+                </span>
+              </div>
+              <span className={`text-xs font-mono ${
+                gpsStatus === 'good'
+                  ? 'text-slate-700 dark:text-slate-300'
+                  : 'text-red-600 dark:text-red-400'
+              }`}>
+                {formatGPSCoordinates(gpsCoordinates)}
+              </span>
             </div>
 
-            {/* Sensor Data Row - Fixed height slot */}
-            <div className="h-8">
-              {sensorData ? (
-                <div className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-700/50 h-full">
-                  <div className="flex items-center space-x-2">
-                    <Radar className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-                    <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                      Sensor
-                    </span>
-                  </div>
-                  <span className="text-xs font-mono text-slate-700 dark:text-slate-300">
-                    {sensorData.detectionCount} detections
+            {/* Sensor Data - Only if available */}
+            {sensorData && (
+              <div className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-700/50">
+                <div className="flex items-center space-x-2">
+                  <Radar className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+                  <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                    Sensor
                   </span>
                 </div>
-              ) : (
-                <div className="h-full" />
-              )}
-            </div>
+                <span className="text-xs font-mono text-slate-700 dark:text-slate-300">
+                  {sensorData.detectionCount} detections
+                </span>
+              </div>
+            )}
 
-            {/* Geofence Alert Row - Fixed height slot */}
-            <div className="h-8">
-              {geofenceStatus === 'outside' ? (
-                <div className="flex items-center space-x-2 h-full">
-                  <div className="flex items-center space-x-1 px-2 py-1 rounded-full bg-orange-100 dark:bg-orange-900/30 text-orange-700 dark:text-orange-300">
-                    <Shield className="w-3 h-3" />
-                    <span className="text-xs font-medium">Outside Geofence</span>
-                  </div>
+            {/* Geofence Alert - Only if outside */}
+            {geofenceStatus === 'outside' && (
+              <div className="flex items-center space-x-2">
+                <div className="flex items-center space-x-1 px-2 py-1 rounded-full bg-orange-100 dark:bg-orange-900/30 text-orange-700 dark:text-orange-300">
+                  <Shield className="w-3 h-3" />
+                  <span className="text-xs font-medium">Outside Geofence</span>
                 </div>
-              ) : (
-                <div className="h-full" />
-              )}
-            </div>
+              </div>
+            )}
 
-            {/* Spacer to push last contact to bottom */}
+            {/* Spacer to push content to bottom */}
             <div className="flex-1" />
 
           </div>

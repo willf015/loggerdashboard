@@ -165,6 +165,8 @@ const getMessageTypeColors = (messageType: string): string => {
       return 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200';
     case 'StatusMessage':
       return 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200';
+    case 'MaximetMessage':
+      return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200';
     default:
       return 'bg-slate-100 text-slate-800 dark:bg-slate-900 dark:text-slate-200';
   }
@@ -205,6 +207,13 @@ const getMessageSummary = (msg: any): string => {
       return msg.config || msg.setting || 'Configuration';
     case 'StatusMessage':
       return msg.status || msg.state || 'Status update';
+    case 'MaximetMessage':
+      const weatherParts = [];
+      if (msg.temperature !== undefined) weatherParts.push(`${msg.temperature}°C`);
+      if (msg.humidity !== undefined) weatherParts.push(`${msg.humidity}% humidity`);
+      if (msg.wind_speed !== undefined) weatherParts.push(`${msg.wind_speed} m/s wind`);
+      if (msg.pressure !== undefined) weatherParts.push(`${msg.pressure} hPa`);
+      return weatherParts.length > 0 ? weatherParts.join(', ') : 'Weather data';
     default:
       return `${msg.type_} message`;
   }
@@ -501,6 +510,30 @@ export default function UnitDetail() {
     .sort((a, b) => b.timestamp - a.timestamp); // Most recent first
   };
 
+  // Process weather data for MaximetMessage
+  const getWeatherData = () => {
+    const weatherMessages = getMessagesByType('MaximetMessage');
+
+    return weatherMessages.map(log => ({
+      time: formatTimeInTimezone(log.server_received_at || log.time, unitId || '', {}, weatherMessages),
+      timestamp: new Date(log.server_received_at || log.time).getTime(),
+      temperature: parseFloat(log.msg?.temperature || '0'),
+      humidity: parseFloat(log.msg?.humidity || '0'),
+      pressure: parseFloat(log.msg?.pressure || '0'),
+      windSpeed: parseFloat(log.msg?.wind_speed || '0'),
+      windDirection: parseFloat(log.msg?.wind_direction || '0'),
+      windGust: parseFloat(log.msg?.wind_gust || '0'),
+      rainfall: parseFloat(log.msg?.rainfall || '0'),
+      solarRadiation: parseFloat(log.msg?.solar_radiation || '0'),
+      uvIndex: parseFloat(log.msg?.uv_index || '0'),
+      dewpoint: parseFloat(log.msg?.dewpoint || '0'),
+      heatIndex: parseFloat(log.msg?.heat_index || '0'),
+      windChill: parseFloat(log.msg?.wind_chill || '0'),
+      raw: log.msg
+    }))
+    .sort((a, b) => b.timestamp - a.timestamp); // Most recent first
+  };
+
   // Get effective GPS position (override or latest real GPS)
   const getEffectiveGPS = () => {
     if (gpsOverride?.enabled) {
@@ -788,8 +821,8 @@ export default function UnitDetail() {
             </div>
 
             {/* Tabbed Content */}
-            <Tabs defaultValue={messageTypes.includes('VoltageMessage') ? 'voltage' : messageTypes.includes('GpsMessage') ? 'gps' : messageTypes.includes('RxLiveStatusMessage') ? 'sensors' : 'logs'} className="space-y-6">
-              <TabsList className="grid w-full grid-cols-5">
+            <Tabs defaultValue={messageTypes.includes('VoltageMessage') ? 'voltage' : messageTypes.includes('GpsMessage') ? 'gps' : messageTypes.includes('RxLiveStatusMessage') ? 'sensors' : messageTypes.includes('MaximetMessage') ? 'weather' : 'logs'} className="space-y-6">
+              <TabsList className="grid w-full grid-cols-6">
                 {messageTypes.includes('VoltageMessage') && (
                   <TabsTrigger value="voltage" className="flex items-center space-x-2">
                     <TrendingUp className="w-4 h-4" />
@@ -814,6 +847,15 @@ export default function UnitDetail() {
                     <span>Sensors</span>
                     <span className="text-xs bg-slate-200 dark:bg-slate-600 px-1.5 py-0.5 rounded-full">
                       {sensorData.length}
+                    </span>
+                  </TabsTrigger>
+                )}
+                {messageTypes.includes('MaximetMessage') && (
+                  <TabsTrigger value="weather" className="flex items-center space-x-2">
+                    <Navigation className="w-4 h-4" />
+                    <span>Weather</span>
+                    <span className="text-xs bg-slate-200 dark:bg-slate-600 px-1.5 py-0.5 rounded-full">
+                      {getWeatherData().length}
                     </span>
                   </TabsTrigger>
                 )}
@@ -1045,6 +1087,144 @@ export default function UnitDetail() {
                           Times shown in {getUnitTimezone(unitId || '', logs).replace('America/', '').replace('_', ' ')} timezone • Sunrise: ~6:30 AM • Sunset: ~6:30 PM
                         </div>
                       </div>
+                    </CardContent>
+                  </Card>
+                </TabsContent>
+              )}
+
+              {/* Weather Data Tab */}
+              {messageTypes.includes('MaximetMessage') && (
+                <TabsContent value="weather" className="space-y-6">
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>Weather Station Data</CardTitle>
+                      <CardDescription>
+                        Real-time weather readings from Maximet station ({getWeatherData().length} readings)
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      {/* Latest Weather Status */}
+                      {(() => {
+                        const weatherData = getWeatherData();
+                        if (weatherData.length === 0) return null;
+
+                        const latest = weatherData[0]; // Most recent (already sorted by timestamp desc)
+
+                        return (
+                          <div className="mb-6 p-4 bg-gradient-to-r from-slate-50 to-emerald-50 dark:from-slate-800 dark:to-emerald-900/20 rounded-lg border border-slate-200 dark:border-slate-700">
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center space-x-4">
+                                <div className="flex items-center space-x-2">
+                                  <Navigation className="w-5 h-5 text-slate-600 dark:text-slate-400" />
+                                  <span className="font-medium text-slate-900 dark:text-slate-100">Latest Weather Status</span>
+                                </div>
+                                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                                  {latest.temperature !== 0 && (
+                                    <div className="text-center">
+                                      <div className="text-2xl font-bold text-orange-600 dark:text-orange-400">
+                                        {latest.temperature.toFixed(1)}°C
+                                      </div>
+                                      <div className="text-xs text-slate-500 dark:text-slate-400">Temperature</div>
+                                    </div>
+                                  )}
+                                  {latest.humidity !== 0 && (
+                                    <div className="text-center">
+                                      <div className="text-2xl font-bold text-blue-600 dark:text-blue-400">
+                                        {latest.humidity.toFixed(0)}%
+                                      </div>
+                                      <div className="text-xs text-slate-500 dark:text-slate-400">Humidity</div>
+                                    </div>
+                                  )}
+                                  {latest.windSpeed !== 0 && (
+                                    <div className="text-center">
+                                      <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+                                        {latest.windSpeed.toFixed(1)} m/s
+                                      </div>
+                                      <div className="text-xs text-slate-500 dark:text-slate-400">Wind Speed</div>
+                                    </div>
+                                  )}
+                                  {latest.pressure !== 0 && (
+                                    <div className="text-center">
+                                      <div className="text-2xl font-bold text-purple-600 dark:text-purple-400">
+                                        {latest.pressure.toFixed(1)} hPa
+                                      </div>
+                                      <div className="text-xs text-slate-500 dark:text-slate-400">Pressure</div>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="text-xs text-slate-500 dark:text-slate-400">
+                                Last reading: {latest.time}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })()}
+
+                      {/* Weather Data Table */}
+                      <div className="space-y-4">
+                        <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                          Recent Weather Readings
+                        </div>
+                        <div className="border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden">
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-sm">
+                              <thead className="bg-slate-50 dark:bg-slate-700">
+                                <tr>
+                                  <th className="px-4 py-3 text-left font-medium text-slate-900 dark:text-slate-100">Time</th>
+                                  <th className="px-4 py-3 text-right font-medium text-slate-900 dark:text-slate-100">Temp (°C)</th>
+                                  <th className="px-4 py-3 text-right font-medium text-slate-900 dark:text-slate-100">Humidity (%)</th>
+                                  <th className="px-4 py-3 text-right font-medium text-slate-900 dark:text-slate-100">Wind (m/s)</th>
+                                  <th className="px-4 py-3 text-right font-medium text-slate-900 dark:text-slate-100">Pressure (hPa)</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
+                                {getWeatherData().slice(0, 50).map((reading, index) => (
+                                  <tr key={index} className="hover:bg-slate-50 dark:hover:bg-slate-700/50">
+                                    <td className="px-4 py-3 text-slate-900 dark:text-slate-100 font-medium">
+                                      {reading.time}
+                                    </td>
+                                    <td className="px-4 py-3 text-right text-orange-600 dark:text-orange-400 font-mono">
+                                      {reading.temperature !== 0 ? reading.temperature.toFixed(1) : '-'}
+                                    </td>
+                                    <td className="px-4 py-3 text-right text-blue-600 dark:text-blue-400 font-mono">
+                                      {reading.humidity !== 0 ? reading.humidity.toFixed(0) : '-'}
+                                    </td>
+                                    <td className="px-4 py-3 text-right text-emerald-600 dark:text-emerald-400 font-mono">
+                                      {reading.windSpeed !== 0 ? reading.windSpeed.toFixed(1) : '-'}
+                                    </td>
+                                    <td className="px-4 py-3 text-right text-purple-600 dark:text-purple-400 font-mono">
+                                      {reading.pressure !== 0 ? reading.pressure.toFixed(1) : '-'}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                          {getWeatherData().length > 50 && (
+                            <div className="px-4 py-3 bg-slate-50 dark:bg-slate-800 text-center text-sm text-slate-600 dark:text-slate-400">
+                              Showing latest 50 of {getWeatherData().length} weather readings
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Raw Data Preview */}
+                      {(() => {
+                        const weatherData = getWeatherData();
+                        if (weatherData.length === 0) return null;
+
+                        return (
+                          <div className="mt-6 space-y-2">
+                            <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                              Latest Raw Message
+                            </div>
+                            <pre className="whitespace-pre-wrap font-mono text-xs bg-slate-50 dark:bg-slate-800 p-3 rounded border overflow-x-auto">
+                              {JSON.stringify(weatherData[0].raw, null, 2)}
+                            </pre>
+                          </div>
+                        );
+                      })()}
                     </CardContent>
                   </Card>
                 </TabsContent>

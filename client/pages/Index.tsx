@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertCircle, Database, RefreshCw, Settings, Cog, Map as MapIcon, Moon, Sun, X, FileText, Grid3X3, Grid2X2, Shield } from "lucide-react";
+import { AlertCircle, Database, RefreshCw, Settings, Cog, Map as MapIcon, Moon, Sun, X, FileText, Grid3X3, Grid2X2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useDarkModeContext } from '@/contexts/DarkModeContext';
 import { UserMenu } from '@/components/auth/UserMenu';
@@ -519,6 +519,10 @@ export default function Index() {
           globalFadeSettings: {
             ...DEFAULT_DASHBOARD_CONFIG.globalFadeSettings,
             ...parsedConfig.globalFadeSettings
+          },
+          activityTimeoutConfig: {
+            ...DEFAULT_DASHBOARD_CONFIG.activityTimeoutConfig,
+            ...parsedConfig.activityTimeoutConfig
           }
         });
       } catch (error) {
@@ -597,19 +601,6 @@ export default function Index() {
               </div>
               <div className="absolute left-full top-0 ml-2 px-2 py-1 bg-gray-800 dark:bg-gray-900 text-white text-xs rounded opacity-0 group-hover/item:opacity-0 group/item:hover:opacity-100 group-hover:opacity-0 pointer-events-none z-50 transition-opacity whitespace-nowrap">
                 All Logs
-              </div>
-            </button>
-
-            <button
-              onClick={() => navigate('/oauth-demo')}
-              className="relative group/item w-full"
-            >
-              <div className="flex items-center space-x-3 p-3 rounded-lg text-sm font-medium transition-colors justify-center group-hover:justify-start text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100">
-                <Shield className="w-5 h-5 flex-shrink-0" />
-                <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap overflow-hidden">OAuth Demo</span>
-              </div>
-              <div className="absolute left-full top-0 ml-2 px-2 py-1 bg-gray-800 dark:bg-gray-900 text-white text-xs rounded opacity-0 group-hover/item:opacity-0 group/item:hover:opacity-100 group-hover:opacity-0 pointer-events-none z-50 transition-opacity whitespace-nowrap">
-                OAuth Demo
               </div>
             </button>
 

@@ -47,6 +47,22 @@ export interface SystemMessage {
   version?: string;
 }
 
+export interface MaximetMessage {
+  type_: 'MaximetMessage';
+  temperature?: string | number;
+  humidity?: string | number;
+  pressure?: string | number;
+  wind_speed?: string | number;
+  wind_direction?: string | number;
+  wind_gust?: string | number;
+  rainfall?: string | number;
+  solar_radiation?: string | number;
+  uv_index?: string | number;
+  dewpoint?: string | number;
+  heat_index?: string | number;
+  wind_chill?: string | number;
+}
+
 // Search query types
 export interface SearchQuery {
   text?: string;
@@ -103,6 +119,23 @@ export const MESSAGE_TYPES = {
       message: { type: 'string', label: 'Message' },
       status: { type: 'string', label: 'Status' },
       version: { type: 'string', label: 'Version' }
+    }
+  },
+  MaximetMessage: {
+    label: 'Weather Station Messages',
+    fields: {
+      temperature: { type: 'number', label: 'Temperature', unit: '°C' },
+      humidity: { type: 'number', label: 'Humidity', unit: '%' },
+      pressure: { type: 'number', label: 'Pressure', unit: 'hPa' },
+      wind_speed: { type: 'number', label: 'Wind Speed', unit: 'm/s' },
+      wind_direction: { type: 'number', label: 'Wind Direction', unit: '°' },
+      wind_gust: { type: 'number', label: 'Wind Gust', unit: 'm/s' },
+      rainfall: { type: 'number', label: 'Rainfall', unit: 'mm' },
+      solar_radiation: { type: 'number', label: 'Solar Radiation', unit: 'W/m²' },
+      uv_index: { type: 'number', label: 'UV Index', unit: '' },
+      dewpoint: { type: 'number', label: 'Dew Point', unit: '°C' },
+      heat_index: { type: 'number', label: 'Heat Index', unit: '°C' },
+      wind_chill: { type: 'number', label: 'Wind Chill', unit: '°C' }
     }
   }
 } as const;

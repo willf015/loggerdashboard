@@ -105,6 +105,10 @@ export default function Settings() {
           globalFadeSettings: {
             ...DEFAULT_DASHBOARD_CONFIG.globalFadeSettings,
             ...parsedConfig.globalFadeSettings
+          },
+          activityTimeoutConfig: {
+            ...DEFAULT_DASHBOARD_CONFIG.activityTimeoutConfig,
+            ...parsedConfig.activityTimeoutConfig
           }
         };
 
@@ -276,6 +280,87 @@ export default function Settings() {
                   onChange={(e) => updateConfig({ fadeTimeoutMinutes: parseInt(e.target.value, 10) })}
                   className="w-full h-1 bg-slate-200 dark:bg-slate-600 rounded-lg appearance-none cursor-pointer"
                 />
+              </div>
+            </Card>
+
+            {/* Activity Color Thresholds */}
+            <Card className="p-3">
+              <div className="space-y-3">
+                <div className="flex items-center space-x-2">
+                  <AlertCircle className="w-4 h-4" />
+                  <Label className="text-sm font-medium">Activity Color Settings</Label>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Configure when unit status colors change based on time since last message
+                </p>
+
+                {/* Warning Threshold */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-medium text-amber-600 dark:text-amber-400">Yellow Warning After</Label>
+                    <span className="text-xs font-medium">{dashboardConfig.activityTimeoutConfig?.yellowThresholdMinutes || 15} min</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="5"
+                    max="120"
+                    value={dashboardConfig.activityTimeoutConfig?.yellowThresholdMinutes || 15}
+                    onChange={(e) => updateConfig({
+                      activityTimeoutConfig: {
+                        ...dashboardConfig.activityTimeoutConfig,
+                        yellowThresholdMinutes: parseInt(e.target.value, 10)
+                      }
+                    })}
+                    className="w-full h-1 bg-amber-200 dark:bg-amber-600 rounded-lg appearance-none cursor-pointer"
+                  />
+                  <div className="flex justify-between text-xs text-muted-foreground">
+                    <span>5 min</span>
+                    <span>120 min</span>
+                  </div>
+                </div>
+
+                {/* Inactive Threshold */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-medium text-red-600 dark:text-red-400">Red Inactive After</Label>
+                    <span className="text-xs font-medium">{dashboardConfig.activityTimeoutConfig?.redThresholdMinutes || 30} min</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="10"
+                    max="180"
+                    value={dashboardConfig.activityTimeoutConfig?.redThresholdMinutes || 30}
+                    onChange={(e) => updateConfig({
+                      activityTimeoutConfig: {
+                        ...dashboardConfig.activityTimeoutConfig,
+                        redThresholdMinutes: parseInt(e.target.value, 10)
+                      }
+                    })}
+                    className="w-full h-1 bg-red-200 dark:bg-red-600 rounded-lg appearance-none cursor-pointer"
+                  />
+                  <div className="flex justify-between text-xs text-muted-foreground">
+                    <span>10 min</span>
+                    <span>180 min</span>
+                  </div>
+                </div>
+
+                {/* Color Preview */}
+                <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-700">
+                  <div className="flex items-center space-x-3">
+                    <div className="flex items-center space-x-1">
+                      <div className="w-3 h-3 rounded-full bg-green-500"></div>
+                      <span className="text-xs">Active</span>
+                    </div>
+                    <div className="flex items-center space-x-1">
+                      <div className="w-3 h-3 rounded-full bg-amber-500"></div>
+                      <span className="text-xs">Warning</span>
+                    </div>
+                    <div className="flex items-center space-x-1">
+                      <div className="w-3 h-3 rounded-full bg-red-500"></div>
+                      <span className="text-xs">Inactive</span>
+                    </div>
+                  </div>
+                </div>
               </div>
             </Card>
 
