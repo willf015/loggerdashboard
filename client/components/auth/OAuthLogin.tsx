@@ -10,8 +10,8 @@ export function OAuthLogin() {
   const { oauthLogin } = useAuth();
   const [formData, setFormData] = useState({
     oauthProvider: 'custom', // Always use custom OAuth server
-    clientId: 'tide',
-    clientSecret: 'tide-secret-2025'
+    clientId: '',
+    clientSecret: ''
   });
   const [error, setError] = useState<string>('');
   const [isLoading, setIsLoading] = useState(false);
@@ -52,7 +52,7 @@ export function OAuthLogin() {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-4" autoComplete="off">
           <div className="space-y-2">
             <Label htmlFor="client-id">Client ID</Label>
             <Input
@@ -75,7 +75,7 @@ export function OAuthLogin() {
               onChange={(e) => handleInputChange('clientSecret', e.target.value)}
               placeholder="Enter your OAuth Client Secret"
               disabled={isLoading}
-              autoComplete="new-password"
+              autoComplete="off"
             />
           </div>
 
