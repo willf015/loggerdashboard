@@ -27,7 +27,7 @@ export function OAuthStatusCard() {
           <div className="space-y-1">
             <div className="font-medium text-blue-900 dark:text-blue-100">Client ID</div>
             <div className="font-mono text-xs bg-white/60 dark:bg-gray-800/60 px-2 py-1 rounded">
-              tide-dashboard
+              tide
             </div>
           </div>
           <div className="space-y-1">

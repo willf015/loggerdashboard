@@ -65,7 +65,7 @@ export function OAuthIntro() {
             <h4 className="font-medium text-blue-900 dark:text-blue-100">Default Credentials</h4>
             <div className="p-3 bg-white/60 dark:bg-gray-800/60 rounded text-sm">
               <div className="space-y-1">
-                <div><strong>Client ID:</strong> tide-dashboard</div>
+                <div><strong>Client ID:</strong> tide</div>
                 <div><strong>Token Endpoint:</strong> /oauth/token</div>
                 <div><strong>Scopes:</strong> read, write, admin</div>
               </div>

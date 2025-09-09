@@ -18,8 +18,8 @@ export default function OAuthDemo() {
 
   // Default OAuth credentials from your running server
   const defaultCredentials = {
-    clientId: 'tide-dashboard',
-    clientSecret: 'tide-dashboard-secret-2024',
+    clientId: 'tide',
+    clientSecret: 'tide-secret-2025',
     tokenEndpoint: 'http://localhost:8090/oauth/token'
   };
 
@@ -342,7 +342,7 @@ export default function OAuthDemo() {
                 <div className="space-y-2">
                   <div className="p-3 border rounded-md">
                     <div className="font-medium">TIDE Dashboard</div>
-                    <div className="text-sm text-muted-foreground">Client ID: tide-dashboard</div>
+                    <div className="text-sm text-muted-foreground">Client ID: tide</div>
                     <div className="text-xs">Scopes: read, write, admin</div>
                   </div>
                 </div>

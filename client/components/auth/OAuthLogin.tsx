@@ -10,8 +10,8 @@ export function OAuthLogin() {
   const { oauthLogin } = useAuth();
   const [formData, setFormData] = useState({
     oauthProvider: 'custom', // Always use custom OAuth server
-    clientId: '',
-    clientSecret: ''
+    clientId: 'tide',
+    clientSecret: 'tide-secret-2025'
   });
   const [error, setError] = useState<string>('');
   const [isLoading, setIsLoading] = useState(false);
@@ -94,16 +94,6 @@ export function OAuthLogin() {
           </Button>
         </form>
 
-        <div className="mt-4 p-3 bg-blue-50 rounded-md text-sm text-blue-700 dark:bg-blue-900/20 dark:text-blue-300">
-          <strong>OAuth Server Info:</strong> TIDE OAuth server on port 8090
-          <div className="mt-1 text-xs opacity-75">
-            Server: http://localhost:8090/oauth/token
-          </div>
-          <div className="mt-2 text-xs">
-            <strong>Default Client ID:</strong> tide-dashboard<br/>
-            <strong>Default Client Secret:</strong> tide-dashboard-secret-2024
-          </div>
-        </div>
       </CardContent>
     </Card>
   );
