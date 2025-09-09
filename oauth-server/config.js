@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import crypto from 'crypto';
 
 /**
  * OAuth Server Configuration
@@ -64,9 +65,9 @@ const config = {
   // Default Clients
   defaultClients: [
     {
-      clientId: process.env.DEFAULT_CLIENT_ID || 'your-dashboard-client',
-      clientSecret: process.env.DEFAULT_CLIENT_SECRET || generateSecureSecret(),
-      name: process.env.DEFAULT_CLIENT_NAME || 'Your Dashboard',
+      clientId: process.env.DEFAULT_CLIENT_ID || 'tide',
+      clientSecret: process.env.DEFAULT_CLIENT_SECRET || 'tide-secret-2025',
+      name: process.env.DEFAULT_CLIENT_NAME || 'TIDE Dashboard',
       scopes: (process.env.DEFAULT_CLIENT_SCOPES || 'read,write,admin').split(','),
       metadata: {
         description: 'Default client for your application',
@@ -108,7 +109,6 @@ const config = {
  * Generate a secure random secret
  */
 function generateSecureSecret() {
-  const crypto = require('crypto');
   return crypto.randomBytes(32).toString('hex');
 }
 

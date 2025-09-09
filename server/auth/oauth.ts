@@ -141,10 +141,15 @@ export class OAuthService {
   async validateToken(token: string): Promise<boolean> {
     try {
       // This would typically involve making a request to the OAuth server's introspection endpoint
-      // or validating the token format if it's a JWT
-      // For now, we'll check if it matches our cached token
-      const cached = tokenStore[this.config.clientId];
-      return cached && cached.accessToken === token && cached.expiresAt > Date.now();
+    // or validating the token format if it's a JWT
+    // For now, we'll search cached tokens for a match (supports tokens obtained for different clients)
+    for (const key of Object.keys(tokenStore)) {
+      const cached = tokenStore[key];
+      if (cached && cached.accessToken === token && cached.expiresAt > Date.now()) {
+        return true;
+      }
+    }
+    return false;
     } catch (error) {
       console.error('Error validating OAuth token:', error);
       return false;

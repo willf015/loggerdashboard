@@ -133,8 +133,8 @@ export class ClientService {
   // Initialize default clients
   static initializeDefaultClients() {
     // Create default client for TIDE Dashboard
-    const defaultClientId = process.env.DEFAULT_CLIENT_ID || 'tide-dashboard-client';
-    const defaultClientSecret = process.env.DEFAULT_CLIENT_SECRET || 'tide-dashboard-secret-12345';
+    const defaultClientId = process.env.DEFAULT_CLIENT_ID || 'tide';
+    const defaultClientSecret = process.env.DEFAULT_CLIENT_SECRET || 'tide-secret-2025';
     
     if (!clients.has(defaultClientId)) {
       const defaultClient = new Client(

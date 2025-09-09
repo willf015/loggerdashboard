@@ -16,8 +16,8 @@ services:
     environment:
       - NODE_ENV=development
       - PORT=8080
-      - OAUTH_CLIENT_ID=tide-dashboard
-      - OAUTH_CLIENT_SECRET=tide-dashboard-secret-2024
+      - OAUTH_CLIENT_ID=tide
+      - OAUTH_CLIENT_SECRET=tide-secret-2025
       - OAUTH_TOKEN_ENDPOINT=http://oauth-server:8090/oauth/token
       - OAUTH_SCOPE=read,write,admin
     volumes:
@@ -53,8 +53,8 @@ services:
       - JWT_ISSUER=tide-oauth-server
       - JWT_AUDIENCE=tide-dashboard
       - CORS_ORIGIN=http://localhost:8080
-      - DEFAULT_CLIENT_ID=tide-dashboard
-      - DEFAULT_CLIENT_SECRET=tide-dashboard-secret-2024
+      - DEFAULT_CLIENT_ID=tide
+      - DEFAULT_CLIENT_SECRET=tide-secret-2025
       - DEFAULT_CLIENT_NAME=TIDE Dashboard
       - DEFAULT_CLIENT_SCOPES=read,write,admin
       - LOG_LEVEL=info
