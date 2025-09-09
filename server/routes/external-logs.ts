@@ -12,24 +12,50 @@ export const getExternalLogs: RequestHandler = async (req, res) => {
   try {
     console.log(`⏰ [${Date.now() - startTime}ms] Attempting to fetch from: ${externalServerUrl}`);
 
-    // Try with a timeout and proper error handling
-    // Reduced timeout to allow faster fallback when Flask server is unavailable
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 2000); // 2 second timeout
+    // Try with retries and a longer timeout to handle intermittent Flask latency
+    const maxAttempts = 3;
+    let attempt = 0;
+    let response: Response | null = null;
+    let lastErr: any = null;
 
-    const response = await fetch(externalServerUrl, {
-      method: 'GET',
-      headers: {
-        'Accept': 'application/json',
-        'User-Agent': 'Dashboard-Backend/1.0'
-      },
-      signal: controller.signal
-    });
+    while (attempt < maxAttempts) {
+      attempt++;
+      const controller = new AbortController();
+      const timeoutMs = 8000; // 8s per attempt
+      const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
-    clearTimeout(timeoutId);
+      try {
+        console.log(`Attempt ${attempt} to fetch external logs...`);
+        response = await fetch(externalServerUrl, {
+          method: 'GET',
+          headers: {
+            'Accept': 'application/json',
+            'User-Agent': 'Dashboard-Backend/1.0'
+          },
+          signal: controller.signal
+        });
 
-    if (!response.ok) {
-      throw new Error(`External server responded with ${response.status}: ${response.statusText}`);
+        clearTimeout(timeoutId);
+
+        if (!response.ok) {
+          lastErr = new Error(`External server responded with ${response.status}: ${response.statusText}`);
+          // For 5xx errors, break and return error immediately
+          if (response.status >= 500) break;
+          // otherwise try again
+        } else {
+          // success
+          break;
+        }
+      } catch (err) {
+        lastErr = err;
+        clearTimeout(timeoutId);
+        console.warn(`Attempt ${attempt} failed: ${err instanceof Error ? err.message : String(err)}`);
+        if (attempt < maxAttempts) await new Promise(r => setTimeout(r, 300 * attempt));
+      }
+    }
+
+    if (!response || !response.ok) {
+      throw lastErr || new Error('Failed to fetch external logs after retries');
     }
 
     const data = await response.json();

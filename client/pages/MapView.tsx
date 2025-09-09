@@ -78,7 +78,7 @@ export default function MapView() {
   // Create custom markers for different unit types
   const createUnitIcon = (unitType: 'buoy' | 'shore-station', isRecent: boolean = true) => {
     const color = unitType === 'buoy' ? '#3b82f6' : '#8b5cf6'; // blue for buoys, purple for shore
-    const opacity = isRecent ? 1.0 : 0.6;
+    const opacity = 1.0;
     
     return L.divIcon({
       className: 'custom-marker',
@@ -89,7 +89,7 @@ export default function MapView() {
           height: 20px; 
           border-radius: 50%; 
           border: 3px solid white; 
-          box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+          box-shadow: 0 2px 4px rgba(0,0,0,0.3), ${isRecent ? '0 0 0 6px rgba(22,163,74,0.22)' : '0 0 0 6px rgba(220,38,38,0.22)'};
           opacity: ${opacity};
           position: relative;
         ">
@@ -142,7 +142,7 @@ export default function MapView() {
       console.log("🗺️ Map View: Processed GPS data for", gpsData.length, "units");
 
     } catch (err) {
-      console.error("❌ Map View: Error fetching logs:", err);
+      console.warn("Map View: Error fetching logs:", err instanceof Error ? err.message : String(err));
       if (err instanceof Error) {
         if (err.message.includes('Failed to fetch')) {
           setError("Unable to connect to GPS data service. Please check that the external log server is running and accessible.");

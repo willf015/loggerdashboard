@@ -131,33 +131,80 @@ export default function AllLogs() {
 
   // Fetch logs
   const fetchLogs = async () => {
-    try {
-      setRefreshing(true);
-      
-      const response = await authenticatedGet('/api/external-logs');
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+    let attempts = 0;
+    const maxAttempts = 2;
+
+    setRefreshing(true);
+
+    while (attempts < maxAttempts) {
+      attempts++;
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => {
+        if (!controller.signal.aborted) controller.abort('Request timeout after 15 seconds');
+      }, 15000);
+
+      try {
+        const response = await authenticatedGet('/api/external-logs', { signal: controller.signal, cache: 'no-cache' });
+
+        clearTimeout(timeoutId);
+
+        if (!response.ok) {
+          // Handle network-like failures surfaced by authenticatedFetch
+          if (response.status === 0 || response.headers.get('X-Network-Error') === 'true') {
+            throw new Error('Network error: unable to reach the external log server (status 0)');
+          }
+
+          throw new Error(`HTTP error! status: ${response.status} ${response.statusText}`);
+        }
+
+        const data = await response.json();
+
+        // Sort logs by server_received_at (newest first) with fallback to time
+        const sortedLogs = data.sort((a: LogEntry, b: LogEntry) => {
+          const timeA = new Date(a.server_received_at || a.time).getTime();
+          const timeB = new Date(b.server_received_at || b.time).getTime();
+          return timeB - timeA;
+        });
+
+        setLogs(sortedLogs);
+        setError(null);
+        setLastUpdate(new Date());
+        setLoading(false);
+        setRefreshing(false);
+        break; // success
+      } catch (err) {
+        clearTimeout(timeoutId);
+        const msg = err instanceof Error ? err.message : String(err);
+        console.warn(`AllLogs: fetch attempt ${attempts} failed:`, msg);
+
+        // If aborted due to timeout, try one more time; otherwise fail
+        if (msg.includes('timeout') && attempts < maxAttempts) {
+          // small backoff
+          await new Promise(r => setTimeout(r, 500 * attempts));
+          continue;
+        }
+
+        // Provide clearer user-facing errors for common issues
+        if (msg.includes('Network error') || msg.includes('Failed to fetch') || msg.includes('status 0')) {
+          setError('Connection failed: cannot reach the external log server. Check that Flask is running and EXTERNAL_LOG_SERVER_URL is correct.');
+        } else if (msg.includes('401') || msg.toLowerCase().includes('unauthorized')) {
+          setError('Authentication error: please log in again.');
+        } else {
+          setError(msg);
+        }
+
+        // Do not retry on non-timeout errors
+        break;
+      } finally {
+        if (attempts >= maxAttempts) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
-      
-      const data = await response.json();
-      
-      // Sort logs by server_received_at (newest first) with fallback to time
-      const sortedLogs = data.sort((a: LogEntry, b: LogEntry) => {
-        const timeA = new Date(a.server_received_at || a.time).getTime();
-        const timeB = new Date(b.server_received_at || b.time).getTime();
-        return timeB - timeA;
-      });
-      
-      setLogs(sortedLogs);
-      setError(null);
-      setLastUpdate(new Date());
-    } catch (err) {
-      console.error('Error fetching logs:', err);
-      setError(err instanceof Error ? err.message : 'Failed to fetch logs');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
     }
+
+    setRefreshing(false);
+    setLoading(false);
   };
 
   // Initial load
@@ -433,7 +480,7 @@ export default function AllLogs() {
                                         Full Message Details
                                       </h4>
                                       <pre className="text-xs text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 p-3 rounded overflow-x-auto">
-                                        {JSON.stringify(log.msg, null, 2)}
+                                        {typeof (log as any)._raw === 'string' ? (log as any)._raw : JSON.stringify(log, null, 2)}
                                       </pre>
                                       <div className="mt-3 text-xs text-slate-500 dark:text-slate-400">
                                         <div><strong>Device Time:</strong> {log.time}</div>
@@ -443,6 +490,46 @@ export default function AllLogs() {
                                         {log.dest && (
                                           <div><strong>Destination:</strong> {JSON.stringify(log.dest)}</div>
                                         )}
+
+                                        {/* Show server federation info and Center on Map button */}
+                                        {(() => {
+                                          // Attempt to parse raw payload if available
+                                          const rawText = (log as any)._raw;
+                                          let parsed: any = null;
+                                          if (typeof rawText === 'string') {
+                                            try { parsed = JSON.parse(rawText); } catch { parsed = null; }
+                                          }
+
+                                          const serverId = parsed?.server_id ?? (log as any).server_id ?? parsed?.serverId ?? (log as any).serverId;
+                                          const serverLat = parsed?.server_lat ?? parsed?.server_latitude ?? parsed?.server_lon === undefined ? parsed?.server_lat : parsed?.server_lat ?? (log as any).server_lat;
+                                          const serverLon = parsed?.server_lon ?? parsed?.server_longitude ?? parsed?.server_lng ?? (log as any).server_lon ?? (log as any).server_long;
+
+                                          if (serverId && serverLat != null && serverLon != null) {
+                                            const lat = Number(serverLat);
+                                            const lon = Number(serverLon);
+                                            if (!Number.isNaN(lat) && !Number.isNaN(lon)) {
+                                              return (
+                                                <div className="mt-2 flex items-center space-x-3">
+                                                  <div className="text-xs">
+                                                    <div><strong>Server ID:</strong> {serverId}</div>
+                                                    <div>Lat: {lat.toFixed(6)}</div>
+                                                    <div>Lon: {lon.toFixed(6)}</div>
+                                                  </div>
+                                                  <div>
+                                                    <Button size="sm" variant="ghost" onClick={() => {
+                                                      // Navigate to Map view and center on server
+                                                      navigate(`/map?center=${lat},${lon}&server=${encodeURIComponent(serverId)}`);
+                                                    }}>
+                                                      Center on Map
+                                                    </Button>
+                                                  </div>
+                                                </div>
+                                              );
+                                            }
+                                          }
+
+                                          return null;
+                                        })()}
                                       </div>
                                     </div>
                                   </td>

@@ -8,6 +8,7 @@ import { RefreshCw, Loader2, AlertCircle, ExternalLink } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useAuth } from '@/hooks/useAuth';
+import { authenticatedGet } from '@/lib/api';
 import type { UnitGPSOverride } from '@/components/unit/UnitSystemSettings';
 
 // Fix for default markers in react-leaflet
@@ -23,6 +24,11 @@ interface LogEntry {
   origin?: {
     id: string;
   };
+  // Optional server federation metadata (added by Flask ingress)
+  server_id?: string;
+  server_lat?: number | string;
+  server_long?: number | string;
+  server_lon?: number | string;
   msg?: {
     type_: string;
     latitude?: number;
@@ -55,8 +61,30 @@ interface UnitGPSData {
   hasOverride?: boolean;
 }
 
+interface ServerNode {
+  id: string;
+  latitude: number;
+  longitude: number;
+  lastSeen: string;
+  count: number;
+}
+
+interface UnitToServerLink {
+  unitId: string;
+  serverId: string;
+  serverLat: number;
+  serverLong: number;
+  time: string;
+}
+
 // Charleston, SC area coordinates
 const CHARLESTON_CENTER: [number, number] = [32.7767, -79.9311];
+
+// Consider a message/link "recent" if within this many milliseconds
+const RECENT_LINK_WINDOW_MS = 3 * 60 * 60 * 1000; // 3 hours
+
+// Helper to detect invalid (0,0) GPS coordinates
+const isZeroCoord = (lat: number, lon: number) => Math.abs(Number(lat)) < 1e-9 && Math.abs(Number(lon)) < 1e-9;
 
 export default function MapViewContent() {
   const { user } = useAuth();
@@ -66,8 +94,11 @@ export default function MapViewContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null);
-  const [showTracks, setShowTracks] = useState(true);
   const [gpsOverrides, setGpsOverrides] = useState<UnitGPSOverride[]>([]);
+  const [servers, setServers] = useState<ServerNode[]>([]);
+  const [links, setLinks] = useState<UnitToServerLink[]>([]);
+  const mapRef = useRef<L.Map | null>(null);
+  const pendingCenterRef = useRef<{lat:number,lon:number}|null>(null);
 
   // Refs for cleanup and error handling
   const mountedRef = useRef(true);
@@ -96,7 +127,7 @@ export default function MapViewContent() {
   // Create custom markers for different unit types
   const createUnitIcon = (unitType: 'buoy' | 'shore-station', isRecent: boolean = true, isOverride: boolean = false) => {
     const color = unitType === 'buoy' ? '#3b82f6' : '#8b5cf6'; // blue for buoys, purple for shore
-    const opacity = isRecent ? 1.0 : 0.6;
+    const opacity = 1.0;
 
     // Different styling for override positions
     const borderColor = isOverride ? '#f59e0b' : 'white'; // orange border for overrides
@@ -113,7 +144,7 @@ export default function MapViewContent() {
           height: 20px;
           border-radius: 50%;
           border: ${borderWidth} solid ${borderColor};
-          box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+          box-shadow: 0 2px 4px rgba(0,0,0,0.3), ${isRecent ? '0 0 0 6px rgba(22,163,74,0.22)' : '0 0 0 6px rgba(220,38,38,0.22)'};
           opacity: ${opacity};
           position: relative;
         ">
@@ -134,6 +165,40 @@ export default function MapViewContent() {
     });
   };
 
+  // Server marker icon
+  const createServerIcon = (isRecent: boolean = true) => {
+    const color = '#10b981';
+    const borderGlow = isRecent ? '0 0 0 6px rgba(16,185,129,0.22)' : '0 0 0 6px rgba(148,163,184,0.22)';
+    return L.divIcon({
+      className: 'custom-marker',
+      html: `
+        <div style="
+          background-color: ${color};
+          width: 22px;
+          height: 22px;
+          border-radius: 4px;
+          border: 3px solid white;
+          box-shadow: 0 2px 4px rgba(0,0,0,0.3), ${borderGlow};
+          opacity: 1;
+          position: relative;
+        ">
+          <div style="
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            font-size: 8px;
+            font-weight: bold;
+          ">SRV</div>
+        </div>
+      `,
+      iconSize: [22, 22],
+      iconAnchor: [11, 11],
+      popupAnchor: [0, -11]
+    });
+  };
+
   // Load GPS overrides from localStorage
   const loadGPSOverrides = useCallback(() => {
     try {
@@ -147,7 +212,7 @@ export default function MapViewContent() {
         setGpsOverrides([]);
       }
     } catch (error) {
-      console.error("❌ Map View: Error loading GPS overrides:", error);
+      console.warn("Map View: Error loading GPS overrides:", error instanceof Error ? error.message : String(error));
       setGpsOverrides([]);
     }
   }, []);
@@ -175,6 +240,8 @@ export default function MapViewContent() {
     }>();
 
     // Collect all GPS messages from logs
+    const isZeroCoord = (lat: number, lon: number) => Math.abs(Number(lat)) < 1e-9 && Math.abs(Number(lon)) < 1e-9;
+
     logs.forEach(log => {
       if (log.origin?.id &&
           log.msg?.type_ === 'GpsMessage' &&
@@ -182,9 +249,18 @@ export default function MapViewContent() {
           log.msg?.longitude !== undefined) {
 
         const unitId = log.origin.id;
+        const latNum = Number(log.msg.latitude);
+        const lonNum = Number(log.msg.longitude);
+
+        // Skip invalid zero coordinates which indicate no GPS
+        if (isZeroCoord(latNum, lonNum)) {
+          // console.debug(`Skipping 0,0 GPS point for ${unitId}`);
+          return;
+        }
+
         const position = {
-          latitude: Number(log.msg.latitude),
-          longitude: Number(log.msg.longitude),
+          latitude: latNum,
+          longitude: lonNum,
           time: log.time,
           timestamp: new Date(log.time).getTime(),
           altitude: log.msg.altitude ? Number(log.msg.altitude) : undefined,
@@ -256,26 +332,87 @@ export default function MapViewContent() {
       }
 
       // Only include units that have either GPS data or override
-      if (latestPosition) {
+    if (latestPosition) {
+      const latNum = Number(latestPosition.latitude);
+      const lonNum = Number(latestPosition.longitude);
+
+      // Skip units that are at 0,0 (indicates no valid GPS)
+      if (Math.abs(latNum) < 1e-9 && Math.abs(lonNum) < 1e-9) {
+        console.log(`⏭ Skipping ${unitId} at (0,0) - no valid GPS`);
+      } else {
         console.log(`📍 Final GPS data for ${unitId}:`,
           `(${latestPosition.latitude}, ${latestPosition.longitude})`,
           hasOverride ? '🔧 OVERRIDE' : '📡 GPS'
         );
+
+        // Filter tracks to remove any 0,0 points
+        const filteredTrack = data.positions.filter(p => !isZeroCoord(p.latitude, p.longitude));
+
         result.push({
           unitId,
           latestPosition,
-          track: data.positions.slice(-50), // Last 50 real GPS positions for track
+          track: filteredTrack.slice(-50), // Last 50 real GPS positions for track
           unitType: data.unitType,
           hasOverride
         });
-      } else {
-        console.log(`📍 No GPS data for ${unitId}`);
+      }
+    } else {
+      console.log(`📍 No GPS data for ${unitId}`);
+    }
+    });
+
+    console.log(`📍 Total units with GPS data: ${result.length}`, result.map(u => `${u.unitId}${u.hasOverride ? '🔧' : ''}`));
+    return result;
+  }, [gpsOverrides]);
+
+  // Build server nodes and unit-to-server links from logs
+  const processServersAndLinks = useCallback((logs: LogEntry[]): { servers: ServerNode[]; links: UnitToServerLink[] } => {
+    const serverMap = new Map<string, ServerNode>();
+    const linkMap = new Map<string, UnitToServerLink>();
+
+    logs.forEach((log) => {
+      const serverIdRaw = (log as any).server_id ?? (log as any).serverId;
+      const serverId = typeof serverIdRaw === 'string' ? serverIdRaw : (serverIdRaw != null ? String(serverIdRaw) : undefined);
+      const rawLat = (log as any).server_lat ?? (log as any).serverLatitude;
+      const rawLon = (log as any).server_long ?? (log as any).server_longitude ?? (log as any).server_lng ?? (log as any).server_lon;
+
+      const lat = rawLat != null ? Number(rawLat) : NaN;
+      const lon = rawLon != null ? Number(rawLon) : NaN;
+
+      // Skip invalid zero coordinates
+      if (serverId && !Number.isNaN(lat) && !Number.isNaN(lon) && !isZeroCoord(lat, lon)) {
+        const existing = serverMap.get(serverId);
+        if (!existing || new Date(log.time).getTime() >= new Date(existing.lastSeen).getTime()) {
+          serverMap.set(serverId, {
+            id: serverId,
+            latitude: lat,
+            longitude: lon,
+            lastSeen: log.time,
+            count: (existing?.count || 0) + 1,
+          });
+        } else {
+          const updated = { ...existing, count: existing.count + 1 };
+          serverMap.set(serverId, updated);
+        }
+
+        if (log.origin?.id) {
+          const key = `${log.origin.id}|${serverId}`;
+          const existingLink = linkMap.get(key);
+          if (!existingLink || new Date(log.time).getTime() >= new Date(existingLink.time).getTime()) {
+            linkMap.set(key, {
+              unitId: log.origin.id,
+              serverId,
+              serverLat: lat,
+              serverLong: lon,
+              time: log.time,
+            });
+          }
+        }
       }
     });
 
-    console.log(`���� Total units with GPS data: ${result.length}`, result.map(u => `${u.unitId}${u.hasOverride ? '🔧' : ''}`));
-    return result;
-  }, [gpsOverrides]);
+    return { servers: Array.from(serverMap.values()), links: Array.from(linkMap.values()) };
+  }, []);
 
   // Fetch logs and process GPS data
   const fetchLogsAndProcessGPS = useCallback(async () => {
@@ -304,14 +441,14 @@ export default function MapViewContent() {
         controller.abort('Request timeout');
       }, 10000); // 10 second timeout
 
-      const token = getAuthToken();
-      const response = await fetch("/api/external-logs", {
-        signal: controller.signal,
-        headers: {
-          'Accept': 'application/json',
-          'Authorization': `Bearer ${token}`,
-        }
-      });
+      // Use centralized authenticated request helper which includes headers and consistent error handling
+      let response;
+      try {
+        response = await authenticatedGet("/api/external-logs", { signal: controller.signal, cache: 'no-cache' });
+      } catch (fetchErr) {
+        // Normalize network errors for consistent downstream handling
+        throw fetchErr instanceof Error ? fetchErr : new Error(String(fetchErr));
+      }
 
       // Clear timeout on successful response
       if (timeoutId) {
@@ -341,9 +478,58 @@ export default function MapViewContent() {
       // Process GPS data for all units (will include overrides)
       const gpsData = processGPSData(allLogs);
       setUnitsGPSData(gpsData);
+
+      // Process server nodes and unit-to-server links
+      const { servers, links } = processServersAndLinks(allLogs);
+      setServers(servers);
+      setLinks(links);
+
       setLastUpdate(new Date());
 
-      console.log("🗺️ Map View: Processed GPS data for", gpsData.length, "units");
+      console.log("🗺️ Map View: Processed GPS data for", gpsData.length, "units and", servers.length, "servers with", links.length, "links");
+
+      // If URL has center param, fly to it and optionally highlight server
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const center = params.get('center');
+        const serverIdParam = params.get('server');
+        if (center) {
+          const [latStr, lonStr] = center.split(',');
+          const lat = Number(latStr);
+          const lon = Number(lonStr);
+          if (!Number.isNaN(lat) && !Number.isNaN(lon)) {
+            if (mapRef.current) {
+              mapRef.current.flyTo([lat, lon], 14, { duration: 0.6 });
+            } else {
+              pendingCenterRef.current = { lat, lon };
+            }
+
+            // Temporary highlight: draw a pulsing circle at the target location
+            if (serverIdParam) {
+              // create a transient layer on the map
+              const highlight = L.circle([lat, lon], {
+                color: '#f97316',
+                weight: 2,
+                radius: 80,
+                fill: false,
+              });
+              // add to map when ready
+              const addHighlight = () => {
+                try {
+                  const m = mapRef.current;
+                  if (m) {
+                    highlight.addTo(m);
+                    setTimeout(() => { try { m.removeLayer(highlight); } catch {} }, 6000);
+                  }
+                } catch {}
+              };
+              if (mapRef.current) addHighlight(); else pendingCenterRef.current = { lat, lon };
+            }
+          }
+        }
+      } catch (e) {
+        // ignore URL parsing errors
+      }
 
       // Clear controller ref on success (only if it's still the same controller)
       if (controllerRef.current === controller) {
@@ -351,7 +537,7 @@ export default function MapViewContent() {
       }
 
     } catch (err) {
-      console.error("��� Map View: Error fetching logs:", err);
+      console.warn("Map View: Error fetching logs:", err instanceof Error ? err.message : String(err));
 
       // Ensure timeout is cleaned up
       if (timeoutId) {
@@ -391,7 +577,7 @@ export default function MapViewContent() {
         setLoading(false);
       }
     }
-  }, [loadGPSOverrides, processGPSData]);
+  }, [loadGPSOverrides, processGPSData, processServersAndLinks]);
 
   // Calculate if position is recent (within last hour)
   const isRecentPosition = (timeStr: string): boolean => {
@@ -458,7 +644,7 @@ export default function MapViewContent() {
             }
           }
         } catch (error) {
-          console.error("❌ Map View: Error checking GPS overrides:", error);
+          console.warn("Map View: Error checking GPS overrides:", error instanceof Error ? error.message : String(error));
         }
       }
     }, 2000); // Check every 2 seconds
@@ -487,14 +673,7 @@ export default function MapViewContent() {
         </div>
         
         <div className="flex items-center space-x-2">
-          <Button
-            onClick={() => setShowTracks(!showTracks)}
-            variant="outline"
-            size="sm"
-          >
-            {showTracks ? 'Hide' : 'Show'} Tracks
-          </Button>
-          
+         
           <Button
             onClick={fetchLogsAndProcessGPS}
             disabled={loading}
@@ -570,7 +749,7 @@ export default function MapViewContent() {
             </div>
           </CardTitle>
           <CardDescription>
-            Real-time GPS positions and manual overrides. Orange borders indicate manually set positions.
+            Real-time GPS positions, servers, and manual overrides. Orange borders indicate manually set positions.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -580,29 +759,76 @@ export default function MapViewContent() {
                 center={CHARLESTON_CENTER}
                 zoom={11}
                 style={{ height: '100%', width: '100%' }}
+                whenCreated={(m) => {
+                  mapRef.current = m;
+                  if (pendingCenterRef.current) {
+                    const c = pendingCenterRef.current;
+                    try { m.flyTo([c.lat, c.lon], 14, { duration: 0.6 }); } catch { }
+                    pendingCenterRef.current = null;
+                  }
+                }}
               >
                 <TileLayer
                   attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
                   url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
                 />
 
+                {/* Server markers */}
+                {servers.map((srv) => {
+                  // Skip invalid server coordinates at 0,0
+                  if (isZeroCoord(srv.latitude, srv.longitude)) return null;
+                  const isRecent = Date.now() - new Date(srv.lastSeen).getTime() < RECENT_LINK_WINDOW_MS;
+                  const icon = createServerIcon(isRecent);
+                  return (
+                    <Marker key={`server-${srv.id}`} position={[srv.latitude, srv.longitude]} icon={icon}>
+                      <Popup>
+                        <div className="space-y-1 text-sm">
+                          <div className="font-semibold">Server {srv.id}</div>
+                          <div>Lat: {srv.latitude.toFixed(6)}</div>
+                          <div>Lng: {srv.longitude.toFixed(6)}</div>
+                          <div>Last Seen: {new Date(srv.lastSeen).toLocaleString()}</div>
+                          <div className="text-xs text-muted-foreground">Messages: {srv.count}</div>
+                        </div>
+                      </Popup>
+                    </Marker>
+                  );
+                })}
+
+                {/* Unit-to-server links (recent) */}
+                {links.map((link) => {
+                  const unit = unitsGPSData.find(u => u.unitId === link.unitId);
+                  if (!unit) return null;
+
+                  // Skip links where either endpoint is invalid 0,0
+                  if (isZeroCoord(unit.latestPosition.latitude, unit.latestPosition.longitude) || isZeroCoord(link.serverLat, link.serverLong)) return null;
+
+                  const isRecent = Date.now() - new Date(link.time).getTime() < RECENT_LINK_WINDOW_MS;
+                  const positions: [number, number][] = [
+                    [unit.latestPosition.latitude, unit.latestPosition.longitude],
+                    [link.serverLat, link.serverLong],
+                  ];
+                  return (
+                    <Polyline
+                      key={`link-${link.unitId}-${link.serverId}`}
+                      positions={positions}
+                      color={isRecent ? '#0ea5e9' : '#94a3b8'}
+                      dashArray={isRecent ? undefined : '6 6'}
+                      weight={isRecent ? 3 : 2}
+                      opacity={0.7}
+                    />
+                  );
+                })}
+
                 {unitsGPSData.map((unit) => {
+                  // Skip units that are at 0,0 just in case
+                  if (isZeroCoord(unit.latestPosition.latitude, unit.latestPosition.longitude)) return null;
+
                   const isRecent = isRecentPosition(unit.latestPosition.time);
                   const isOverride = unit.latestPosition.isOverride || false;
                   const icon = createUnitIcon(unit.unitType, isRecent, isOverride);
 
                   return (
                     <React.Fragment key={unit.unitId}>
-                      {/* Unit tracks (only show real GPS tracks, not for overrides) */}
-                      {showTracks && unit.track.length > 1 && !isOverride && (
-                        <Polyline
-                          positions={unit.track.map(pos => [pos.latitude, pos.longitude] as [number, number])}
-                          color={unit.unitType === 'buoy' ? '#3b82f6' : '#8b5cf6'}
-                          weight={2}
-                          opacity={0.6}
-                        />
-                      )}
-
                       {/* Current position marker */}
                       <Marker
                         position={[unit.latestPosition.latitude, unit.latestPosition.longitude]}
@@ -630,14 +856,21 @@ export default function MapViewContent() {
                               )}
                               <div><strong>{isOverride ? 'Override Set:' : 'Last Update:'}</strong></div>
                               <div>{new Date(unit.latestPosition.time).toLocaleString()}</div>
+                              {(() => {
+                                const unitLinks = links.filter(l => l.unitId === unit.unitId).sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
+                                if (unitLinks.length === 0) return null;
+                                const latest = unitLinks[0];
+                                return (
+                                  <div className="mt-2 text-xs">
+                                    <div className="font-medium">Last Reached Server</div>
+                                    <div>ID: {latest.serverId}</div>
+                                    <div>At: {new Date(latest.time).toLocaleString()}</div>
+                                  </div>
+                                );
+                              })()}
                               {isOverride && (
                                 <div className="text-xs text-orange-600 font-medium">
                                   This is a manually set GPS override position
-                                </div>
-                              )}
-                              {!isOverride && (
-                                <div className="text-xs text-muted-foreground">
-                                  Track: {unit.track.length} GPS points
                                 </div>
                               )}
                             </div>
@@ -669,58 +902,6 @@ export default function MapViewContent() {
         </CardContent>
       </Card>
 
-      {/* Unit List */}
-      {unitsGPSData.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Unit List</CardTitle>
-            <CardDescription>
-              All units with GPS data ({unitsGPSData.length} total) - Click any unit to view detailed information
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {unitsGPSData.map((unit) => {
-                const isRecent = isRecentPosition(unit.latestPosition.time);
-
-                return (
-                  <div
-                    key={unit.unitId}
-                    onClick={() => handleViewUnitDetails(unit.unitId)}
-                    className={`p-4 rounded-lg border-2 cursor-pointer transition-all duration-200 hover:scale-105 hover:shadow-lg ${
-                      unit.unitType === 'buoy'
-                        ? 'border-blue-200 dark:border-blue-700 bg-blue-50 dark:bg-blue-900/20 hover:border-blue-300 dark:hover:border-blue-600'
-                        : 'border-purple-200 dark:border-purple-700 bg-purple-50 dark:bg-purple-900/20 hover:border-purple-300 dark:hover:border-purple-600'
-                    } ${isRecent ? 'shadow-md' : 'opacity-75'}`}
-                  >
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="flex items-center space-x-2">
-                        <h3 className="font-semibold text-slate-900 dark:text-slate-100">{getUnitDisplayName(unit.unitId)}</h3>
-                        <ExternalLink className="w-3 h-3 text-slate-400 dark:text-slate-500" />
-                      </div>
-                      <div className={`w-3 h-3 rounded-full ${
-                        isRecent
-                          ? (unit.unitType === 'buoy' ? 'bg-blue-500' : 'bg-purple-500')
-                          : 'bg-gray-400'
-                      }`}></div>
-                    </div>
-                    <div className="text-sm space-y-1 text-slate-700 dark:text-slate-300">
-                      <div>Lat: {unit.latestPosition.latitude.toFixed(4)}</div>
-                      <div>Lng: {unit.latestPosition.longitude.toFixed(4)}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {new Date(unit.latestPosition.time).toLocaleString()}
-                      </div>
-                      <div className="text-xs text-muted-foreground">
-                        {unit.track.length} GPS points
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </CardContent>
-        </Card>
-      )}
     </div>
   );
 }

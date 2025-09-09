@@ -29,28 +29,52 @@ export const authenticatedFetch = async (
 ): Promise<Response> => {
   const token = getAuthToken();
 
-  if (!token) {
-    throw new Error('No authentication token available');
-  }
-
-  const headers = {
+  // Build headers from options.headers (which may be HeadersInit)
+  const incomingHeaders = options.headers || {};
+  const headers: Record<string, string> = {
     'Accept': 'application/json',
     'Content-Type': 'application/json',
-    'Authorization': `Bearer ${token}`,
-    ...options.headers,
+    ...(typeof incomingHeaders === 'object' ? (incomingHeaders as Record<string, string>) : {}),
   };
 
-  const response = await fetch(url, {
-    ...options,
-    headers,
-  });
-
-  // If OAuth token is expired (401), log warning
-  if (response.status === 401 && isOAuthToken()) {
-    console.warn('OAuth token may be expired. Consider implementing token refresh.');
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  } else {
+    // If there's no token, proceed without Authorization header but warn
+    console.warn('No authentication token available — proceeding without Authorization header');
   }
 
-  return response;
+  try {
+    const response = await fetch(url, {
+      ...options,
+      headers,
+    });
+
+    // If OAuth token is expired (401), log warning
+    if (response.status === 401 && isOAuthToken()) {
+      console.warn('OAuth token may be expired. Consider implementing token refresh.');
+    }
+
+    return response;
+  } catch (err) {
+    // Normalize network/fetch errors to a readable Error and return a Response-like failure
+    const message = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    console.error('authenticatedFetch network error:', message, err);
+
+    // Return a Response-like object indicating network failure (ok: false, status 0)
+    return {
+      ok: false,
+      status: 0,
+      statusText: message,
+      headers: new Headers({ 'Content-Type': 'application/json', 'X-Network-Error': 'true' }),
+      async json() {
+        return { error: message };
+      },
+      async text() {
+        return JSON.stringify({ error: message });
+      }
+    } as unknown as Response;
+  }
 };
 
 // Helper function for authenticated GET requests

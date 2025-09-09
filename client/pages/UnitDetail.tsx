@@ -406,7 +406,7 @@ export default function UnitDetail() {
 
       setLastUpdate(new Date());
     } catch (err) {
-      console.error("Error fetching data:", err);
+      console.warn("UnitDetail: Error fetching data:", err instanceof Error ? err.message : String(err));
       setError(err instanceof Error ? err.message : "Unknown error occurred");
     } finally {
       setLoading(false);

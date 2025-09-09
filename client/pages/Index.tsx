@@ -91,6 +91,7 @@ export default function Index() {
   const [dashboardConfig, setDashboardConfig] = useState<DashboardConfig>(DEFAULT_DASHBOARD_CONFIG);
   const [isCompressedView, setIsCompressedView] = useState(false);
   const { isDarkMode, toggleDarkMode } = useDarkModeContext();
+  const [externalHealth, setExternalHealth] = useState<{status: 'healthy'|'unhealthy'|'unknown'; latencyMs?: number; lastChecked?: Date; message?: string}>({status: 'unknown'});
 
   // Load dashboard configuration from localStorage on mount
   useEffect(() => {
@@ -147,7 +148,8 @@ export default function Index() {
 
     // Cancel any existing request with a proper reason
     if (controllerRef.current && !controllerRef.current.signal.aborted) {
-      controllerRef.current.abort(new Error('Superseded by new request'));
+      // Use a string reason to avoid throwing Error objects across environments
+      controllerRef.current.abort('Superseded by new request');
     }
 
     setLoading(true);
@@ -166,9 +168,10 @@ export default function Index() {
       timeoutId = setTimeout(() => {
         console.log('⏰ Fetch timeout reached, aborting request...');
         if (!controller.signal.aborted) {
-          controller.abort(new Error('Request timeout after 6 seconds'));
+          // Use a string reason for the abort
+          controller.abort('Request timeout after 15 seconds');
         }
-      }, 6000); // 6 second timeout to allow backend fallback
+      }, 15000); // 15 second timeout to allow backend fallback
 
       // Attempting to fetch from /api/external-logs
 
@@ -328,31 +331,36 @@ export default function Index() {
       if (err instanceof Error) {
         if (err.name === 'AbortError') {
           // Check the abort reason to provide better error messages
-          const abortReason = controller.signal.reason;
-          if (abortReason instanceof Error && abortReason.message.includes('timeout')) {
-            // In development, timeouts are often due to HMR, suppress them
-            if (isDevelopment) {
-              console.log('🔄 Development timeout (likely hot-reload), suppressing user notification');
-              if (mountedRef.current) {
-                setConnectionStatus('connected');
-              }
-              return;
+          const abortReason: any = controller.signal.reason;
+
+          const reasonStr = typeof abortReason === 'string' ? abortReason : (abortReason instanceof Error ? abortReason.message : String(abortReason));
+
+          if (reasonStr && reasonStr.includes('timeout')) {
+            // On timeout, treat as transient: clear logs and attempt to reconnect silently
+            console.log('⏰ Fetch timed out:', reasonStr);
+
+            if (mountedRef.current) {
+              setLogs([]);
+              setConnectionStatus('reconnecting');
             }
-            // Only show timeout errors in production
-            errorMessage = "Connection timeout (6s): Flask server may not be running. Try starting it with 'python3 flask_server.py'";
-          } else if (abortReason instanceof Error && (abortReason.message.includes('Superseded') || abortReason.message.includes('Component unmounted'))) {
+
+            // Don't set a persistent user-facing error for timeouts; return early
+            return;
+          }
+
+          if (reasonStr && (reasonStr.includes('Superseded') || reasonStr.includes('Component unmounted'))) {
             // Don't show error for superseded requests or component unmounting
             if (mountedRef.current) {
               setConnectionStatus('reconnecting');
             }
             return;
-          } else {
-            // Don't show generic abort errors - these are usually transient or HMR-related
-            if (mountedRef.current) {
-              setConnectionStatus('connected'); // Assume connected since these are likely dev interruptions
-            }
-            return;
           }
+
+          // For other abort reasons, assume transient dev interruption
+          if (mountedRef.current) {
+            setConnectionStatus('connected'); // Assume connected since these are likely dev interruptions
+          }
+          return;
         } else if (err.message.includes('Failed to fetch') || err.message.includes('NetworkError') || err.message.includes('TypeError')) {
           // In development, these are almost always hot-reload related
           if (isDevelopment) {
@@ -421,6 +429,32 @@ export default function Index() {
       }
     }
   }, []);
+
+  // External log server health check
+  const checkExternalHealth = useCallback(async () => {
+    try {
+      const start = performance.now();
+      const resp = await authenticatedGet('/api/external-logs/health', { cache: 'no-cache' });
+      const latency = Math.round(performance.now() - start);
+      if (!resp.ok) {
+        const text = await resp.text().catch(() => '');
+        setExternalHealth({ status: 'unhealthy', latencyMs: latency, lastChecked: new Date(), message: text || resp.statusText });
+        return;
+      }
+      const data = await resp.json().catch(() => null);
+      setExternalHealth({ status: 'healthy', latencyMs: latency, lastChecked: new Date(), message: data ? JSON.stringify(data) : undefined });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setExternalHealth({ status: 'unhealthy', lastChecked: new Date(), message: msg });
+    }
+  }, []);
+
+  // Poll external health every 10 seconds
+  useEffect(() => {
+    checkExternalHealth();
+    const id = setInterval(checkExternalHealth, 10000);
+    return () => clearInterval(id);
+  }, [checkExternalHealth]);
 
   // Auto-refresh functionality
   const toggleAutoRefresh = () => {
@@ -498,7 +532,7 @@ export default function Index() {
       }
       // Cancel any ongoing fetch request on cleanup
       if (controllerRef.current && !controllerRef.current.signal.aborted) {
-        controllerRef.current.abort(new Error('Component unmounted'));
+        controllerRef.current.abort('Component unmounted');
         controllerRef.current = null;
       }
     };
@@ -658,6 +692,15 @@ export default function Index() {
             <div className="flex items-center space-x-2">
               <div className={`w-2 h-2 rounded-full ${isAutoRefreshActive ? 'bg-green-500 animate-pulse' : 'bg-gray-400'}`}></div>
               <RefreshCw className={`w-4 h-4 text-slate-400 ${loading ? 'animate-spin' : ''}`} />
+
+              {/* External log server health indicator */}
+              <div className="flex items-center space-x-2 px-2">
+                <div className={`w-2 h-2 rounded-full ${externalHealth.status === 'healthy' ? 'bg-green-500' : externalHealth.status === 'reconnecting' ? 'bg-yellow-500' : externalHealth.status === 'unhealthy' ? 'bg-red-500' : 'bg-gray-400'}`}></div>
+                <div className="text-xs text-slate-600 dark:text-slate-400">
+                  {externalHealth.status === 'healthy' ? `Logs: OK${externalHealth.latencyMs ? ` (${externalHealth.latencyMs}ms)` : ''}` : externalHealth.status === 'unhealthy' ? `Logs: Down${externalHealth.message ? ` - ${externalHealth.message}` : ''}` : 'Logs: Unknown'}
+                </div>
+              </div>
+
               <Button
                 onClick={toggleAutoRefresh}
                 variant="ghost"

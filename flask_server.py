@@ -33,31 +33,50 @@ server_stats = {
 def receive_logs():
     """
     Receive log data via POST from Node.js server
+    Store both the parsed JSON and the raw request body so the frontend can show the original, unmodified payload for debugging.
     """
     try:
-        data = request.get_json(force=True)
-        
+        # Capture raw body first so we can return the exact received text later
+        raw_body = request.get_data(as_text=True)
+
+        # Attempt to parse JSON but keep raw body for debugging
+        try:
+            data = request.get_json(force=True)
+        except Exception:
+            # If parsing fails, keep a minimal object with raw payload
+            data = {"_parse_error": True}
+
+        # Attach raw body for diagnostic purposes (but avoid duplicating if already present)
+        if isinstance(data, dict):
+            data['_raw'] = raw_body
+        else:
+            # Wrap non-dict payloads so we always store an object
+            data = {
+                "value": data,
+                "_raw": raw_body
+            }
+
         # Add server receipt timestamp
         data['server_received_at'] = datetime.now(timezone.utc).isoformat()
-        
+
         # Store in memory buffer
         recent_logs.append(data)
-        
+
         # Update statistics
         server_stats["total_messages_received"] += 1
         server_stats["last_message_time"] = data['server_received_at']
-        
-        origin_id = data.get('origin', {}).get('id', 'unknown')
-        msg_type = data.get('msg', {}).get('type_', 'unknown')
-        
+
+        origin_id = (data.get('origin', {}) or {}).get('id', 'unknown')
+        msg_type = (data.get('msg', {}) or {}).get('type_', 'unknown')
+
         print(f"✅ Received {msg_type} from {origin_id} (buffer: {len(recent_logs)}/{MAX_MESSAGES})")
-        
+
         return jsonify({
-            "status": "ok", 
+            "status": "ok",
             "message_count": len(recent_logs),
             "buffer_capacity": MAX_MESSAGES
         }), 200
-        
+
     except Exception as e:
         print(f"❌ Error processing message: {e}")
         return jsonify({"status": "error", "message": str(e)}), 400
