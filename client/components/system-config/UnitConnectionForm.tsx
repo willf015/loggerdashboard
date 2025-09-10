@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
-import { Loader2, Wifi, WifiOff, TestTube, Save, RefreshCw } from 'lucide-react';
+import { Loader2, Wifi, WifiOff, Save, RefreshCw } from 'lucide-react';
 import { authenticatedGet, authenticatedPost, handleApiResponse } from '@/lib/api';
 
 interface UnitConnectionFormProps {
@@ -13,7 +13,7 @@ interface UnitConnectionFormProps {
 }
 
 export function UnitConnectionForm({ onConnectionTest }: UnitConnectionFormProps) {
-  const [unitIP, setUnitIP] = useState('localhost');
+  const [unitIP, setUnitIP] = useState('10.10.0.x');
   const [unitPort, setUnitPort] = useState('8000');
   const [testing, setTesting] = useState(false);
   const [connected, setConnected] = useState<boolean | null>(null);
@@ -26,12 +26,17 @@ export function UnitConnectionForm({ onConnectionTest }: UnitConnectionFormProps
       try {
         const response = await authenticatedGet('/api/unit-connection');
         const settings = await handleApiResponse(response);
-        setUnitIP(settings.ip);
-        setUnitPort(settings.port);
+        // Prefer non-localhost server-configured IP, otherwise use saved local value or default
+        const savedIP = localStorage.getItem('unitIP');
+        const savedPort = localStorage.getItem('unitPort');
+        const ipToUse = (settings?.ip && settings.ip !== 'localhost') ? settings.ip : (savedIP || '10.10.0.x');
+        const portToUse = (settings?.port && settings.port !== '8000') ? settings.port : (savedPort || '8000');
+        setUnitIP(ipToUse);
+        setUnitPort(portToUse);
       } catch (error) {
         console.error('Failed to load unit connection settings:', error);
-        // Fallback to localStorage
-        const savedIP = localStorage.getItem('unitIP') || 'localhost';
+        // Fallback to localStorage or default
+        const savedIP = localStorage.getItem('unitIP') || '10.10.0.x';
         const savedPort = localStorage.getItem('unitPort') || '8000';
         setUnitIP(savedIP);
         setUnitPort(savedPort);
@@ -78,7 +83,7 @@ export function UnitConnectionForm({ onConnectionTest }: UnitConnectionFormProps
         setConnected(true);
         setLastTestTime(new Date());
         onConnectionTest?.(true);
-        console.log('✅ Unit connection successful');
+        console.log('��� Unit connection successful');
       } else {
         // Handle error responses from server (503 for connection failed, 500 for server errors)
         // The server returns structured JSON errors even for 503
@@ -175,7 +180,7 @@ export function UnitConnectionForm({ onConnectionTest }: UnitConnectionFormProps
               type="text"
               value={unitIP}
               onChange={(e) => setUnitIP(e.target.value)}
-              placeholder="e.g., 192.168.1.100"
+              placeholder="e.g., 10.10.0.x"
               className="font-mono"
             />
           </div>
@@ -195,22 +200,12 @@ export function UnitConnectionForm({ onConnectionTest }: UnitConnectionFormProps
 
         <div className="flex items-center space-x-2">
           <Button
-            onClick={testConnection}
-            disabled={testing || !unitIP || !unitPort}
-            variant="outline"
-            size="sm"
-          >
-            <TestTube className={`h-4 w-4 mr-2 ${testing ? 'animate-spin' : ''}`} />
-            Test Connection
-          </Button>
-          
-          <Button
             onClick={saveSettings}
             disabled={saving || !unitIP || !unitPort}
             size="sm"
           >
             <Save className={`h-4 w-4 mr-2 ${saving ? 'animate-spin' : ''}`} />
-            Save Settings
+            Enter Unit Config
           </Button>
         </div>
 

@@ -3,7 +3,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ChromeTabs, ChromeTabsContent, ChromeTabsList, ChromeTabsTrigger } from '@/components/ui/chrome-tabs';
-import { Loader2, Settings, Save, RefreshCw, ExternalLink } from 'lucide-react';
+import { Loader2, Settings, Save, RefreshCw, ExternalLink, Check } from 'lucide-react';
 import { TideConfigForm } from '@/components/system-config/TideConfigForm';
 import { LoggingConfigForm } from '@/components/system-config/LoggingConfigForm';
 import { UnitConnectionForm } from '@/components/system-config/UnitConnectionForm';
@@ -20,6 +20,22 @@ export default function SystemConfigContent() {
     refetch
   } = useSystemConfig();
 
+  // Local drafts for detecting unsaved changes
+  const [tideDraft, setTideDraft] = useState<any | null>(null);
+  const [loggingDraft, setLoggingDraft] = useState<any | null>(null);
+
+  const hasUnsavedChanges = () => {
+    const tideBase = tideConfig || {};
+    const loggingBase = loggingConfig || {};
+    const tideCurrent = tideDraft !== null ? tideDraft : tideBase;
+    const loggingCurrent = loggingDraft !== null ? loggingDraft : loggingBase;
+    try {
+      return JSON.stringify(tideBase) !== JSON.stringify(tideCurrent) || JSON.stringify(loggingBase) !== JSON.stringify(loggingCurrent);
+    } catch (e) {
+      return false;
+    }
+  };
+
   const [activeTab, setActiveTab] = useState('tide');
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'success' | 'error'>('idle');
   const [isConnected, setIsConnected] = useState(false);
@@ -30,8 +46,10 @@ export default function SystemConfigContent() {
     try {
       if (type === 'tide') {
         await updateTideConfig(data);
+        setTideDraft(null);
       } else {
         await updateLoggingConfig(data);
+        setLoggingDraft(null);
       }
       setSaveStatus('success');
       setTimeout(() => setSaveStatus('idle'), 2000);
@@ -54,6 +72,46 @@ export default function SystemConfigContent() {
     setIsConnected(false);
     setHasAttemptedConnection(false);
   };
+
+  // Warn user about unsaved changes on page unload and internal navigation
+  useEffect(() => {
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (hasUnsavedChanges()) {
+        e.preventDefault();
+        e.returnValue = 'You have unsaved changes. Are you sure you want to leave?';
+        return 'You have unsaved changes. Are you sure you want to leave?';
+      }
+    };
+
+    const handleLinkClick = (e: MouseEvent) => {
+      try {
+        const target = e.target as HTMLElement;
+        const anchor = target.closest && target.closest('a');
+        if (!anchor) return;
+        const href = (anchor as HTMLAnchorElement).getAttribute('href');
+        if (!href) return;
+        // Consider internal navigation (relative paths or same origin)
+        const isInternal = href.startsWith('/') || href.startsWith(window.location.origin);
+        if (isInternal && hasUnsavedChanges()) {
+          const leave = window.confirm('You have unsaved changes. Leave without saving?');
+          if (!leave) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }
+      } catch (err) {
+        // ignore
+      }
+    };
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('click', handleLinkClick, true);
+
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('click', handleLinkClick, true);
+    };
+  }, [tideDraft, loggingDraft, tideConfig, loggingConfig]);
 
   // Show connection screen if not connected
   if (!isConnected) {
@@ -227,14 +285,19 @@ export default function SystemConfigContent() {
                   <p className="text-sm text-slate-600 dark:text-slate-400">Configure tide monitoring parameters and thresholds</p>
                 </div>
                 <Button
-                  onClick={() => handleSave('tide', tideConfig)}
-                  disabled={saveStatus === 'saving'}
+                  onClick={() => handleSave('tide', tideDraft !== null ? tideDraft : tideConfig)}
+                  disabled={saveStatus === 'saving' || !hasUnsavedChanges()}
                   size="sm"
                 >
                   {saveStatus === 'saving' ? (
                     <>
                       <Loader2 className="w-4 h-4 mr-2 animate-spin" />
                       Saving...
+                    </>
+                  ) : saveStatus === 'success' ? (
+                    <>
+                      <Check className="w-4 h-4 mr-2 text-green-500" />
+                      Saved!
                     </>
                   ) : (
                     <>
@@ -249,6 +312,7 @@ export default function SystemConfigContent() {
                   config={tideConfig}
                   onSave={(data) => handleSave('tide', data)}
                   saving={saveStatus === 'saving'}
+                  onChange={(data) => setTideDraft(data)}
                 />
               ) : (
                 <div className="text-center py-8 text-slate-500 dark:text-slate-400">
@@ -285,14 +349,19 @@ export default function SystemConfigContent() {
                   <p className="text-sm text-slate-600 dark:text-slate-400">Configure logging levels and output settings</p>
                 </div>
                 <Button
-                  onClick={() => handleSave('logging', loggingConfig)}
-                  disabled={saveStatus === 'saving'}
+                  onClick={() => handleSave('logging', loggingDraft !== null ? loggingDraft : loggingConfig)}
+                  disabled={saveStatus === 'saving' || !hasUnsavedChanges()}
                   size="sm"
                 >
                   {saveStatus === 'saving' ? (
                     <>
                       <Loader2 className="w-4 h-4 mr-2 animate-spin" />
                       Saving...
+                    </>
+                  ) : saveStatus === 'success' ? (
+                    <>
+                      <Check className="w-4 h-4 mr-2 text-green-500" />
+                      Saved!
                     </>
                   ) : (
                     <>
@@ -307,6 +376,7 @@ export default function SystemConfigContent() {
                   config={loggingConfig}
                   onSave={(data) => handleSave('logging', data)}
                   saving={saveStatus === 'saving'}
+                  onChange={(data) => setLoggingDraft(data)}
                 />
               ) : (
                 <div className="text-center py-8 text-slate-500 dark:text-slate-400">

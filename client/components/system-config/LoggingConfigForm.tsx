@@ -11,11 +11,12 @@ interface LoggingConfigFormProps {
   config: any;
   onSave: (data: any) => void;
   saving: boolean;
+  onChange?: (data: any) => void;
 }
 
 const LOG_LEVELS = ['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'];
 
-export function LoggingConfigForm({ config, onSave, saving }: LoggingConfigFormProps) {
+export function LoggingConfigForm({ config, onSave, saving, onChange }: LoggingConfigFormProps) {
   const [formData, setFormData] = useState<any>({});
 
   useEffect(() => {
@@ -25,10 +26,16 @@ export function LoggingConfigForm({ config, onSave, saving }: LoggingConfigFormP
   }, [config]);
 
   const handleInputChange = (key: string, value: any) => {
-    setFormData((prev: any) => ({
-      ...prev,
-      [key]: value,
-    }));
+    setFormData((prev: any) => {
+      const newData = { ...prev, [key]: value };
+      // propagate change to parent if needed
+      setTimeout(() => {
+        if (typeof onChange === 'function') {
+          try { onChange(newData); } catch (e) { /* ignore */ }
+        }
+      }, 0);
+      return newData;
+    });
   };
 
   const handleSubmit = (e: React.FormEvent) => {

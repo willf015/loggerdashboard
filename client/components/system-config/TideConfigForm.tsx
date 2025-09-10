@@ -12,9 +12,10 @@ interface TideConfigFormProps {
   config: TideConfiguration | null;
   onSave: (data: any) => void;
   saving: boolean;
+  onChange?: (data: TideConfiguration) => void;
 }
 
-export function TideConfigForm({ config, onSave, saving }: TideConfigFormProps) {
+export function TideConfigForm({ config, onSave, saving, onChange }: TideConfigFormProps) {
   const [formData, setFormData] = useState<TideConfiguration | null>(null);
 
   useEffect(() => {
@@ -26,17 +27,25 @@ export function TideConfigForm({ config, onSave, saving }: TideConfigFormProps) 
   const handleInputChange = (path: string, value: any) => {
     setFormData((prev: any) => {
       if (!prev) return null;
-      
+
       const keys = path.split('.');
       const newData = { ...prev };
       let current = newData;
-      
+
       for (let i = 0; i < keys.length - 1; i++) {
         current[keys[i]] = { ...current[keys[i]] };
         current = current[keys[i]];
       }
-      
+
       current[keys[keys.length - 1]] = value;
+
+      // Propagate change to parent if handler provided
+      setTimeout(() => {
+        if (typeof onChange === 'function') {
+          try { onChange(newData); } catch (e) { /* ignore */ }
+        }
+      }, 0);
+
       return newData;
     });
   };
@@ -339,16 +348,6 @@ export function TideConfigForm({ config, onSave, saving }: TideConfigFormProps) 
             </div>
           </div>
           
-          <div className="flex justify-end pt-4">
-            <Button type="submit" disabled={saving}>
-              {saving ? (
-                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-              ) : (
-                <Save className="h-4 w-4 mr-2" />
-              )}
-              Save Configuration
-            </Button>
-          </div>
         </form>
       </CardContent>
     </Card>
