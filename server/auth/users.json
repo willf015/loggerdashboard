@@ -6,6 +6,25 @@
       "passwordHash": "$2b$12$xWlwPMG6eY6kWf1ZYZR5zewhoOIWnCpE.uLC49mNF2c5jQgp8bJwy",
       "email": "admin@localhost",
       "createdAt": "2025-08-26T16:33:28.351Z"
+    },
+    {
+      "id": "1757701679247",
+      "username": "sc-dnr",
+      "passwordHash": "$2b$12$9yHOi0eNcY6IjKgv4F/miu6RWGSTBQl2pLht/jLVO626W28ZVkDeq",
+      "email": "",
+      "createdAt": "2025-09-12T18:27:59.247Z",
+      "allowedUnits": [
+        "2-03",
+        "2-04"
+      ]
+    },
+    {
+      "id": "1757701865870",
+      "username": "test",
+      "passwordHash": "$2b$12$2OEoDboltkQ9/2ca/d4npe9.Ccem80H2DhTr9r70UZMtHb96lF5YO",
+      "email": "",
+      "createdAt": "2025-09-12T18:31:05.870Z",
+      "allowedUnits": []
     }
   ]
 }

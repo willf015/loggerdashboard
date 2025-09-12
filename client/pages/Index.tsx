@@ -2,12 +2,15 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertCircle, Database, RefreshCw, Settings, Cog, Map as MapIcon, Moon, Sun, X, FileText, Grid3X3, Grid2X2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import MenuButton from '@/components/ui/MenuButton';
 import { useDarkModeContext } from '@/contexts/DarkModeContext';
 import { UserMenu } from '@/components/auth/UserMenu';
 import { authenticatedGet } from '@/lib/api';
 import MapViewContent from '@/components/views/MapViewContent';
 import SystemConfigContent from '@/components/views/SystemConfigContent';
 import DashboardContent from '@/components/views/DashboardContent';
+import UserManagementContent from '@/components/views/UserManagementContent';
+import { useAuth } from '@/hooks/useAuth';
 import { DashboardConfig, DEFAULT_DASHBOARD_CONFIG } from '@/types/dashboard-config';
 
 
@@ -87,10 +90,12 @@ export default function Index() {
   const [isAutoRefreshActive, setIsAutoRefreshActive] = useState(true);
   const [reportedUnits, setReportedUnits] = useState<Map<string, UnitStatus>>(new Map());
   const [connectionStatus, setConnectionStatus] = useState<'connected' | 'reconnecting' | 'error'>('connected');
-  const [activeView, setActiveView] = useState<'dashboard' | 'map' | 'config'>('dashboard');
+  const [activeView, setActiveView] = useState<'dashboard' | 'map' | 'config' | 'users'>('dashboard');
   const [dashboardConfig, setDashboardConfig] = useState<DashboardConfig>(DEFAULT_DASHBOARD_CONFIG);
   const [isCompressedView, setIsCompressedView] = useState(false);
   const { isDarkMode, toggleDarkMode } = useDarkModeContext();
+  const { user } = useAuth();
+  const isAdmin = user?.username === 'tide' || user?.username === 'admin';
   const [externalHealth, setExternalHealth] = useState<{status: 'healthy'|'unhealthy'|'unknown'; latencyMs?: number; lastChecked?: Date; message?: string}>({status: 'unknown'});
 
   // Load dashboard configuration from localStorage on mount
@@ -591,69 +596,16 @@ export default function Index() {
         {/* Navigation */}
         <nav className="flex-1 p-2">
           <div className="space-y-2">
-            <button 
-              onClick={() => setActiveView('dashboard')}
-              className="relative group/item w-full"
-            >
-              <div className={`flex items-center space-x-3 p-3 rounded-lg text-sm font-medium transition-colors justify-center group-hover:justify-start ${
-                activeView === 'dashboard' 
-                  ? 'bg-blue-50 dark:bg-blue-900 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-700' 
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
-              }`}>
-                <Database className="w-5 h-5 flex-shrink-0" />
-                <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap overflow-hidden">Dashboard</span>
-              </div>
-              <div className="absolute left-full top-0 ml-2 px-2 py-1 bg-gray-800 dark:bg-gray-900 text-white text-xs rounded opacity-0 group-hover/item:opacity-0 group/item:hover:opacity-100 group-hover:opacity-0 pointer-events-none z-50 transition-opacity whitespace-nowrap">
-                Dashboard
-              </div>
-            </button>
+            <MenuButton label="Dashboard" icon={<Database className="w-5 h-5 flex-shrink-0" />} active={activeView === 'dashboard'} onClick={() => setActiveView('dashboard')} />
 
-            <button 
-              onClick={() => setActiveView('map')}
-              className="relative group/item w-full"
-            >
-              <div className={`flex items-center space-x-3 p-3 rounded-lg text-sm font-medium transition-colors justify-center group-hover:justify-start ${
-                activeView === 'map' 
-                  ? 'bg-blue-50 dark:bg-blue-900 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-700' 
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
-              }`}>
-                <MapIcon className="w-5 h-5 flex-shrink-0" />
-                <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap overflow-hidden">Map View</span>
-              </div>
-              <div className="absolute left-full top-0 ml-2 px-2 py-1 bg-gray-800 dark:bg-gray-900 text-white text-xs rounded opacity-0 group-hover/item:opacity-0 group/item:hover:opacity-100 group-hover:opacity-0 pointer-events-none z-50 transition-opacity whitespace-nowrap">
-                Map View
-              </div>
-            </button>
+            <MenuButton label="Map View" icon={<MapIcon className="w-5 h-5 flex-shrink-0" />} active={activeView === 'map'} onClick={() => setActiveView('map')} />
+            {isAdmin && (
+              <MenuButton label="User Management" icon={<Grid3X3 className="w-5 h-5 flex-shrink-0" />} active={activeView === 'users'} onClick={() => setActiveView('users')} />
+            )}
 
-            <button
-              onClick={() => navigate('/all-logs')}
-              className="relative group/item w-full"
-            >
-              <div className="flex items-center space-x-3 p-3 rounded-lg text-sm font-medium transition-colors justify-center group-hover:justify-start text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100">
-                <FileText className="w-5 h-5 flex-shrink-0" />
-                <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap overflow-hidden">All Logs</span>
-              </div>
-              <div className="absolute left-full top-0 ml-2 px-2 py-1 bg-gray-800 dark:bg-gray-900 text-white text-xs rounded opacity-0 group-hover/item:opacity-0 group/item:hover:opacity-100 group-hover:opacity-0 pointer-events-none z-50 transition-opacity whitespace-nowrap">
-                All Logs
-              </div>
-            </button>
+            <MenuButton label="All Logs" icon={<FileText className="w-5 h-5 flex-shrink-0" />} onClick={() => navigate('/all-logs')} />
 
-            <button
-              onClick={() => setActiveView('config')}
-              className="relative group/item w-full"
-            >
-              <div className={`flex items-center space-x-3 p-3 rounded-lg text-sm font-medium transition-colors justify-center group-hover:justify-start ${
-                activeView === 'config'
-                  ? 'bg-blue-50 dark:bg-blue-900 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-700'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
-              }`}>
-                <Cog className="w-5 h-5 flex-shrink-0" />
-                <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap overflow-hidden">System Config</span>
-              </div>
-              <div className="absolute left-full top-0 ml-2 px-2 py-1 bg-gray-800 dark:bg-gray-900 text-white text-xs rounded opacity-0 group-hover/item:opacity-0 group/item:hover:opacity-100 group-hover:opacity-0 pointer-events-none z-50 transition-opacity whitespace-nowrap">
-                System Config
-              </div>
-            </button>
+            <MenuButton label="System Config" icon={<Cog className="w-5 h-5 flex-shrink-0" />} active={activeView === 'config'} onClick={() => setActiveView('config')} />
           </div>
         </nav>
 
@@ -768,6 +720,11 @@ export default function Index() {
           {/* Map View */}
           {activeView === 'map' && (
             <MapViewContent />
+          )}
+
+          {/* User Management View */}
+          {activeView === 'users' && (
+            <UserManagementContent />
           )}
 
           {/* System Config View */}

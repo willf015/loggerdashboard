@@ -138,21 +138,22 @@ export class OAuthService {
   /**
    * Validate an OAuth token by making a request to the resource server
    */
-  async validateToken(token: string): Promise<boolean> {
+  async validateToken(token: string): Promise<string | null> {
     try {
       // This would typically involve making a request to the OAuth server's introspection endpoint
-    // or validating the token format if it's a JWT
-    // For now, we'll search cached tokens for a match (supports tokens obtained for different clients)
-    for (const key of Object.keys(tokenStore)) {
-      const cached = tokenStore[key];
-      if (cached && cached.accessToken === token && cached.expiresAt > Date.now()) {
-        return true;
+      // or validating the token format if it's a JWT
+      // For now, we'll search cached tokens for a match (supports tokens obtained for different clients)
+      for (const key of Object.keys(tokenStore)) {
+        const cached = tokenStore[key];
+        if (cached && cached.accessToken === token && cached.expiresAt > Date.now()) {
+          // Return the clientId associated with this token
+          return key;
+        }
       }
-    }
-    return false;
+      return null;
     } catch (error) {
       console.error('Error validating OAuth token:', error);
-      return false;
+      return null;
     }
   }
 
@@ -183,6 +184,22 @@ export function createOAuthService(): OAuthService | null {
   };
 
   return new OAuthService(config);
+}
+
+// Helper to validate token against the in-memory token store (works even if oauthService isn't configured)
+export function validateTokenStandalone(token: string): string | null {
+  try {
+    for (const key of Object.keys(tokenStore)) {
+      const cached = tokenStore[key];
+      if (cached && cached.accessToken === token && cached.expiresAt > Date.now()) {
+        return key;
+      }
+    }
+    return null;
+  } catch (error) {
+    console.error('Error validating token standalone:', error);
+    return null;
+  }
 }
 
 // Global OAuth service instance

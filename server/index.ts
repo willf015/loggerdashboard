@@ -10,6 +10,8 @@ import { login, register, me, logout, listUsers, changePassword } from "./routes
 import { oauthLogin, getOAuthTokenInfo, refreshOAuthToken } from "./routes/oauth";
 import { authMiddleware } from "./auth/middleware";
 import { initializeDefaultUser } from "./auth/users";
+// Admin routes
+import { submitAccountRequest, listAccountRequests, updateAccountRequestStatus, createUserAdmin, getUsersAdmin, updateUserAllowedUnits } from './routes/admin';
 
 export function createServer() {
   // Fix OAuth scope issue by removing problematic scope
@@ -52,6 +54,15 @@ export function createServer() {
   app.get("/api/auth/me", authMiddleware, me);
   app.post("/api/auth/change-password", authMiddleware, changePassword);
   app.get("/api/auth/users", authMiddleware, listUsers);
+
+  // Account request (public)
+  app.post('/api/account-requests', submitAccountRequest);
+  // Admin-only endpoints
+  app.get('/api/admin/account-requests', authMiddleware, listAccountRequests);
+  app.post('/api/admin/account-requests/:id/status', authMiddleware, updateAccountRequestStatus);
+  app.post('/api/admin/users', authMiddleware, createUserAdmin);
+  app.get('/api/admin/users', authMiddleware, getUsersAdmin);
+  app.put('/api/admin/users/:id/allowed-units', authMiddleware, updateUserAllowedUnits);
 
   // External logs proxy (protected)
   app.get("/api/external-logs", authMiddleware, getExternalLogs);

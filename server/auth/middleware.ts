@@ -12,6 +12,8 @@ export interface AuthRequest extends Request {
     id: string;
     username: string;
     email?: string;
+    // Optional list of allowed units for the authenticated user
+    allowedUnits?: string[];
   };
 }
 
@@ -55,27 +57,35 @@ export async function authMiddleware(req: AuthRequest, res: Response, next: Next
     req.user = {
       id: user.id,
       username: user.username,
-      email: user.email
+      email: user.email,
+      allowedUnits: (user as any).allowedUnits || []
     };
 
     next();
     return;
   }
 
-  // Try OAuth token if JWT fails and OAuth service is available
-  if (oauthService) {
-    const isValidOAuth = await oauthService.validateToken(token);
-    if (isValidOAuth) {
-      // Add OAuth user to request
+  // Try OAuth token if JWT fails — validate against in-memory token store even if oauthService config is missing
+  try {
+    // Import standalone validator to avoid relying on oauthService instance
+    const { validateTokenStandalone } = await import('./oauth');
+    const { getUserByUsername } = await import('./users');
+    const oauthClientId = await validateTokenStandalone(token);
+    if (oauthClientId) {
+      // Try to find a local user matching the oauth client id and copy allowedUnits
+      const localUser = getUserByUsername(oauthClientId);
       req.user = {
-        id: 'oauth_user',
-        username: 'OAuth User',
-        email: undefined
+        id: localUser ? localUser.id : `oauth_${oauthClientId}`,
+        username: oauthClientId,
+        email: localUser ? localUser.email : undefined,
+        allowedUnits: (localUser as any)?.allowedUnits || []
       };
-
       next();
       return;
     }
+  } catch (err) {
+    // if import or validation fails, fall through to invalid token response
+    console.warn('OAuth token validation unavailable:', err);
   }
 
   res.status(401).json({ error: 'Invalid token' });

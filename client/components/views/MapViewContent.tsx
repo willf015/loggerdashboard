@@ -1,9 +1,41 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import ErrorBoundary from '@/components/ui/ErrorBoundary';
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+// Deck/3D view removed — provide a harmless stub so existing conditional branches remain valid
+const DeckMapViewLoader = (_props: any) => null;
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { MapContainer, TileLayer, Marker, Popup, Polyline } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
+
+// Small helper component to mark when the map instance is ready
+function MapReady({ mapRef, pendingReplayRef }: any) {
+  const map = useMap();
+  useEffect(() => {
+    try {
+      if (map) {
+        console.log('MapView: MapReady mounted, setting mapRef', (pendingReplayRef?.current||[]).length);
+        mapRef.current = map;
+        try { map.invalidateSize(); } catch (e) {}
+
+        // create panes early so markers/paths can safely reference them
+        try {
+          if (!map.getPane('messagePane')) { map.createPane('messagePane'); map.getPane('messagePane').style.zIndex = '450'; }
+          if (!map.getPane('animationPane')) { map.createPane('animationPane'); map.getPane('animationPane').style.zIndex = '500'; map.getPane('animationPane').style.pointerEvents = 'none'; }
+          if (!map.getPane('systemsPane')) { map.createPane('systemsPane'); map.getPane('systemsPane').style.zIndex = '700'; map.getPane('systemsPane').style.pointerEvents = 'auto'; }
+        } catch (e) { console.error('MapReady pane creation error', e); }
+
+        // trigger flush if flush helper registered
+        setTimeout(() => {
+          try { (window as any).__flushQueuedReplays && (window as any).__flushQueuedReplays(); } catch (e) { console.error('flushQueuedReplays error', e); }
+        }, 50);
+      }
+    } catch (e) {
+      console.error('MapReady error', e);
+    }
+  }, [map]);
+  return null;
+}
 import { RefreshCw, Loader2, AlertCircle, ExternalLink } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -94,11 +126,17 @@ export default function MapViewContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null);
-  const [gpsOverrides, setGpsOverrides] = useState<UnitGPSOverride[]>([]);
+  // GPS overrides feature removed per request
   const [servers, setServers] = useState<ServerNode[]>([]);
   const [links, setLinks] = useState<UnitToServerLink[]>([]);
+  const [showTracks, setShowTracks] = useState(true);
+  // 3D view removed — keep viewMode constant for legacy checks
+  const viewMode: 'leaflet' = 'leaflet';
   const mapRef = useRef<L.Map | null>(null);
   const pendingCenterRef = useRef<{lat:number,lon:number}|null>(null);
+  const pendingReplayRef = useRef<Array<any>>([]);
+  const hasReplayedRef = useRef(false);
+  const pendingFlushTimerRef = useRef<number | null>(null);
 
   // Refs for cleanup and error handling
   const mountedRef = useRef(true);
@@ -113,6 +151,11 @@ export default function MapViewContent() {
   const getAuthToken = () => {
     return localStorage.getItem('auth_token');
   };
+
+  // GPS overrides removed — keep a no-op function to avoid referencing errors
+  const loadGPSOverrides = useCallback(() => {
+    // intentionally no-op; overrides feature removed
+  }, []);
 
   // Helper functions
   const getUnitType = (unitId: string): 'buoy' | 'shore-station' => {
@@ -199,25 +242,9 @@ export default function MapViewContent() {
     });
   };
 
-  // Load GPS overrides from localStorage
-  const loadGPSOverrides = useCallback(() => {
-    try {
-      const savedOverrides = localStorage.getItem('unitGPSOverrides');
-      if (savedOverrides) {
-        const overrides: UnitGPSOverride[] = JSON.parse(savedOverrides);
-        const enabledOverrides = overrides.filter(override => override.enabled);
-        setGpsOverrides(enabledOverrides);
-        console.log("📍 Map View: Loaded", enabledOverrides.length, "GPS overrides");
-      } else {
-        setGpsOverrides([]);
-      }
-    } catch (error) {
-      console.warn("Map View: Error loading GPS overrides:", error instanceof Error ? error.message : String(error));
-      setGpsOverrides([]);
-    }
-  }, []);
+  // GPS overrides feature removed — no local overrides are loaded
 
-  // Process logs to extract GPS data for all units including overrides
+  // Process logs to extract GPS data for all units
   const processGPSData = useCallback((logs: LogEntry[]): UnitGPSData[] => {
     const unitGPSMap = new Map<string, {
       positions: Array<{
@@ -279,34 +306,7 @@ export default function MapViewContent() {
       }
     });
 
-    // Add GPS overrides
-    console.log(`📍 Processing ${gpsOverrides.length} GPS overrides:`, gpsOverrides.map(o => `${o.unitId}:(${o.latitude},${o.longitude})`));
-    gpsOverrides.forEach(override => {
-      const unitId = override.unitId;
-      const overridePosition = {
-        latitude: override.latitude,
-        longitude: override.longitude,
-        time: override.lastUpdated,
-        timestamp: new Date(override.lastUpdated).getTime(),
-      };
-
-      console.log(`📍 Adding GPS override for ${unitId} at (${override.latitude}, ${override.longitude})`);
-
-      if (!unitGPSMap.has(unitId)) {
-        unitGPSMap.set(unitId, {
-          positions: [],
-          unitType: getUnitType(unitId),
-          hasOverride: true,
-          overridePosition
-        });
-        console.log(`📍 Created new entry for ${unitId} with override`);
-      } else {
-        const data = unitGPSMap.get(unitId)!;
-        data.hasOverride = true;
-        data.overridePosition = overridePosition;
-        console.log(`📍 Updated existing entry for ${unitId} with override`);
-      }
-    });
+    // Overrides removed — relying solely on log GPS data
 
     // Convert to final format
     const result: UnitGPSData[] = [];
@@ -363,7 +363,7 @@ export default function MapViewContent() {
 
     console.log(`📍 Total units with GPS data: ${result.length}`, result.map(u => `${u.unitId}${u.hasOverride ? '🔧' : ''}`));
     return result;
-  }, [gpsOverrides]);
+  }, []);
 
   // Build server nodes and unit-to-server links from logs
   const processServersAndLinks = useCallback((logs: LogEntry[]): { servers: ServerNode[]; links: UnitToServerLink[] } => {
@@ -467,7 +467,7 @@ export default function MapViewContent() {
       }
 
       const data = await response.json();
-      console.log("📍 Map View: Received", Array.isArray(data) ? data.length : 0, "log entries");
+      console.log("��� Map View: Received", Array.isArray(data) ? data.length : 0, "log entries");
 
       // Only update state if component is still mounted
       if (!mountedRef.current) return;
@@ -577,7 +577,7 @@ export default function MapViewContent() {
         setLoading(false);
       }
     }
-  }, [loadGPSOverrides, processGPSData, processServersAndLinks]);
+  }, [processGPSData, processServersAndLinks]);
 
   // Calculate if position is recent (within last hour)
   const isRecentPosition = (timeStr: string): boolean => {
@@ -604,53 +604,329 @@ export default function MapViewContent() {
     fetchLogsAndProcessGPS();
   }, []); // Remove fetchLogsAndProcessGPS dependency to prevent infinite loop
 
-  // Listen for GPS override changes and refresh data
+  // GPS overrides removed — no storage listeners or periodic checks required
+
+  // Keep displayed units/links/servers filtered by user permissions (re-applied whenever user or logs change)
   useEffect(() => {
-    const handleStorageChange = (e: StorageEvent) => {
-      if (e.key === 'unitGPSOverrides' && mountedRef.current) {
-        console.log("📍 Map View: GPS overrides changed, refreshing data");
-        loadGPSOverrides();
-        // Re-process GPS data with new overrides
-        const gpsData = processGPSData(logs);
-        if (mountedRef.current) {
-          setUnitsGPSData(gpsData);
+    if (!mountedRef.current) return;
+    try {
+      const gpsData = processGPSData(logs);
+      const { servers: srv, links: lks } = processServersAndLinks(logs);
+      if (user && Array.isArray(user.allowedUnits) && user.allowedUnits.length > 0) {
+        const allowed = new Set(user.allowedUnits);
+        const filteredUnits = gpsData.filter(u => allowed.has(u.unitId));
+        const filteredLinks = lks.filter(l => allowed.has(l.unitId));
+        const filteredServers = srv.filter(s => filteredLinks.some(l => l.serverId === s.id));
+        setUnitsGPSData(filteredUnits);
+        setServers(filteredServers);
+        setLinks(filteredLinks);
+        console.log('MapView: applied permissions (effect), showing', filteredUnits.length, 'units');
+      } else {
+        setUnitsGPSData(gpsData);
+        setServers(srv);
+        setLinks(lks);
+      }
+    } catch (e) {
+      // ignore
+    }
+  }, [user, logs, processGPSData, processServersAndLinks]);
+
+  // Animate a small "hop" along the unit->server line when a new link/message arrives
+  const prevLinksRef = useRef<UnitToServerLink[]>([]);
+  useEffect(() => {
+    // Determine newly added or updated links
+    const prev = prevLinksRef.current || [];
+    const prevMap = new Map(prev.map(l => [`${l.unitId}|${l.serverId}`, l.time]));
+
+    const newlyArrived = links.filter(l => {
+      const key = `${l.unitId}|${l.serverId}`;
+      const prevTime = prevMap.get(key);
+      // consider new if not present previously or time is newer
+      if (!prevTime) return true;
+      return new Date(l.time).getTime() > new Date(prevTime).getTime();
+    });
+
+    newlyArrived.forEach(link => {
+      // only animate if very recent (e.g., within last 20s)
+      try {
+        const ageMs = Date.now() - new Date(link.time).getTime();
+        if (ageMs < 20000) {
+          const unit = unitsGPSData.find(u => u.unitId === link.unitId);
+          if (!unit) return;
+          const start = [unit.latestPosition.latitude, unit.latestPosition.longitude] as [number, number];
+          const end = [link.serverLat, link.serverLong] as [number, number];
+          animateHop(start, end);
         }
+      } catch (e) { /* ignore animation errors */ }
+    });
+
+    // store for next comparison
+    prevLinksRef.current = links.map(l => ({ ...l }));
+  }, [links, unitsGPSData]);
+
+  // Insert highlight CSS once
+  useEffect(() => {
+    try {
+      if (!document.getElementById('map-hop-highlight-style')) {
+        const s = document.createElement('style');
+        s.id = 'map-hop-highlight-style';
+        s.innerHTML = `
+        .recent-hop-highlight { box-shadow: 0 0 12px 8px rgba(251,146,60,0.85) !important; transform: scale(1.2); transition: box-shadow 0.25s ease, transform 0.25s ease; }
+        .fading-hop-line { stroke-linecap: round; transition: stroke-opacity 0.5s linear; filter: drop-shadow(0 0 8px rgba(251,146,60,0.85)); }
+        .fading-hop-glow { filter: drop-shadow(0 0 12px rgba(251,146,60,0.95)); }
+        `;
+        document.head.appendChild(s);
+      }
+    } catch (e) {}
+  }, []);
+
+  // Helper to add DOM highlight to markers if map layers not available
+  const highlightDOMHop = (unitId: string, serverId: string, duration = 1200) => {
+    try {
+      const unitEls = Array.from(document.querySelectorAll(`[title="${unitId}"]`));
+      const serverEls = Array.from(document.querySelectorAll(`[title="${serverId}"]`));
+      const els = [...unitEls, ...serverEls];
+      els.forEach(el => el.classList.add('recent-hop-highlight'));
+      setTimeout(() => els.forEach(el => el.classList.remove('recent-hop-highlight')), duration);
+    } catch (e) { console.error('highlightDOMHop error', e); }
+  };
+
+  // Replay last hop per unit when opening the map view (only once per mount)
+  useEffect(() => {
+    if (hasReplayedRef.current) return;
+    if (links.length === 0 || unitsGPSData.length === 0) return;
+
+    const cutoff = Date.now() - (15 * 60 * 1000); // 15 minutes
+    const latestPerUnit = new Map<string, UnitToServerLink>();
+
+    links.forEach(l => {
+      const t = new Date(l.time).getTime();
+      if (t < cutoff) return;
+      const prev = latestPerUnit.get(l.unitId);
+      if (!prev || new Date(l.time).getTime() > new Date(prev.time).getTime()) {
+        latestPerUnit.set(l.unitId, l);
+      }
+    });
+
+    const items = Array.from(latestPerUnit.values());
+    if (items.length === 0) {
+      hasReplayedRef.current = true;
+      return;
+    }
+
+    // animate with a stagger so it's not overwhelming
+    console.log('MapView: Replaying last hops for', items.length, 'units', items.map(i => i.unitId));
+    items.forEach((link, idx) => {
+      const unit = unitsGPSData.find(u => u.unitId === link.unitId);
+      if (!unit) return;
+      const start = [unit.latestPosition.latitude, unit.latestPosition.longitude] as [number, number];
+      const end = [link.serverLat, link.serverLong] as [number, number];
+      const delay = idx * 300; // stagger
+      console.log(`MapView: scheduling replay for ${link.unitId} -> ${link.serverId} start=${start} end=${end} delay=${delay}`);
+      if (!mapRef.current) {
+        // queue if map not ready
+        console.log('MapView: mapRef not ready, queueing replay for', link.unitId, '->', link.serverId);
+        pendingReplayRef.current.push({ start, end, unitId: link.unitId, serverId: link.serverId });
+      } else {
+        setTimeout(() => {
+          console.log('MapView: timeout fired for', link.unitId, '->', link.serverId, 'mapRef?', !!mapRef.current);
+          try { animateHop(start, end, 1000); } catch (e) { console.error('animateHop error', e); }
+        }, delay);
+      }
+    });
+
+    // if we queued replays but the map isn't ready yet, poll briefly and flush when ready
+    if (pendingReplayRef.current.length > 0 && !pendingFlushTimerRef.current) {
+      console.log('MapView: setting up pending flush watcher for', pendingReplayRef.current.length, 'items');
+      const startPoll = Date.now();
+      pendingFlushTimerRef.current = window.setInterval(() => {
+        if (mapRef.current) {
+          console.log('MapView: map became ready, flushing', pendingReplayRef.current.length, 'queued replays');
+          const pending = pendingReplayRef.current.slice();
+          pending.forEach((p, idx) => {
+            setTimeout(() => { try { animateHop(p.start, p.end, 1000); } catch (e) { console.error('animateHop queued error', e); } }, idx * 300);
+          });
+          pendingReplayRef.current = [];
+          if (pendingFlushTimerRef.current) { clearInterval(pendingFlushTimerRef.current); pendingFlushTimerRef.current = null; }
+        } else if (Date.now() - startPoll > 30000) {
+          // stop polling after 30s
+          console.log('MapView: pending flush timeout (30s), highlighting queued replays and clearing them');
+          try {
+            const pending = pendingReplayRef.current.slice();
+            pending.forEach(p => {
+              try { highlightDOMHop(p.unitId, p.serverId, 2000); } catch (e) {}
+            });
+          } catch (e) {}
+          pendingReplayRef.current = [];
+          if (pendingFlushTimerRef.current) { clearInterval(pendingFlushTimerRef.current); pendingFlushTimerRef.current = null; }
+        }
+      }, 250);
+    }
+
+    hasReplayedRef.current = true;
+  }, [links, unitsGPSData, viewMode]);
+
+  // animate a small circle moving from unit -> server and draw a fading solid line behind it
+  const animateHop = (start: [number, number], end: [number, number], duration = 900) => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    // Ensure an animation pane exists above overlays for visibility
+    try {
+      if (!map.getPane('animationPane')) {
+        map.createPane('animationPane');
+        const pane = map.getPane('animationPane');
+        if (pane && pane.style) {
+          pane.style.zIndex = '500';
+          pane.style.pointerEvents = 'none';
+        }
+      }
+    } catch (e) {
+      // ignore
+    }
+
+    // moving marker (orange ball)
+    const marker = L.circleMarker(start, {
+      radius: 8,
+      color: '#fb923c',
+      fillColor: '#fb923c',
+      fillOpacity: 0.95,
+      weight: 1,
+      pane: 'animationPane'
+    }).addTo(map);
+
+    // drawing polyline that will be updated during the hop and then fade over time
+    const drawLine = L.polyline([start, start], {
+      color: '#fb923c',
+      weight: 3,
+      opacity: 1,
+      pane: 'animationPane',
+      className: 'fading-hop-line fading-hop-glow'
+    }).addTo(map);
+
+    const startLat = start[0];
+    const startLng = start[1];
+    const endLat = end[0];
+    const endLng = end[1];
+
+    const startTime = performance.now();
+
+    console.log('MapView: animateHop start', start, '->', end, 'duration', duration);
+    const step = (now: number) => {
+      const t = Math.min(1, (now - startTime) / duration);
+      const ease = t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t; // easeInOut quad-ish
+      const curLat = startLat + (endLat - startLat) * ease;
+      const curLng = startLng + (endLng - startLng) * ease;
+      try {
+        marker.setLatLng([curLat, curLng]);
+        // update drawn line to current marker position so it appears the ball is drawing a solid line
+        drawLine.setLatLngs([start, [curLat, curLng]]);
+      } catch (e) {}
+
+      if (t < 1) {
+        requestAnimationFrame(step);
+      } else {
+        // finalize the drawn line to the true end position
+        try { drawLine.setLatLngs([start, end]); } catch (e) {}
+
+        // start fading the line over 15 minutes (900000ms)
+        const fadeDuration = 15 * 60 * 1000; // 15 minutes
+        const fadeStart = performance.now();
+        const fadeTick = () => {
+          const elapsed = performance.now() - fadeStart;
+          const ratio = Math.min(1, elapsed / fadeDuration);
+          const opacity = Math.max(0, 1 - ratio);
+          try { drawLine.setStyle({ opacity }); } catch (e) {}
+          if (ratio < 1) {
+            requestAnimationFrame(fadeTick);
+          } else {
+            try { map.removeLayer(drawLine); } catch (e) {}
+          }
+        };
+
+        // remove the stronger glow after a short time so only a subtle fade remains
+        setTimeout(() => {
+          try {
+            const p = (drawLine as any)._path;
+            if (p && p.classList) p.classList.remove('fading-hop-glow');
+          } catch (e) {}
+        }, 4000);
+
+        requestAnimationFrame(fadeTick);
+
+        // arrival pulse (larger visible ring)
+        try {
+          const pulse = L.circle(end, {
+            color: '#34d399',
+            weight: 2,
+            radius: 100,
+            fill: false,
+            pane: 'animationPane'
+          }).addTo(map);
+
+          // subtle expand animation using setInterval
+          const initialRadius = 40;
+          let pr = initialRadius;
+          const grow = setInterval(() => {
+            pr += 40;
+            try { pulse.setRadius(pr); } catch (e) {}
+          }, 120);
+
+          setTimeout(() => {
+            clearInterval(grow);
+            try { map.removeLayer(pulse); } catch (e) {}
+          }, 700);
+        } catch (e) {}
+
+        // remove moving marker
+        setTimeout(() => { try { map.removeLayer(marker); } catch {} }, 50);
       }
     };
 
-    window.addEventListener('storage', handleStorageChange);
-    return () => window.removeEventListener('storage', handleStorageChange);
-  }, [loadGPSOverrides, processGPSData, logs]);
+    requestAnimationFrame(step);
+  };
 
-  // Refresh GPS overrides periodically to catch same-tab changes
-  useEffect(() => {
-    const interval = setInterval(() => {
-      if (mountedRef.current) {
-        const currentOverrides = JSON.stringify(gpsOverrides);
+  // register flush helper so MapReady can trigger queued replay flush
+  try {
+    (window as any).__flushQueuedReplays = () => {
+      try {
+        const pending = pendingReplayRef.current.slice();
+        if (!pending || pending.length === 0) return;
+        console.log('MapView: __flushQueuedReplays executing', pending.length);
+        pending.forEach((p, idx) => {
+          setTimeout(() => { try { animateHop(p.start, p.end, 1000); } catch (e) { console.error('animateHop queued error', e); } }, idx * 300);
+        });
+        pendingReplayRef.current = [];
+      } catch (e) { console.error('__flushQueuedReplays error', e); }
+    };
+  } catch (e) {}
 
-        try {
-          const savedOverrides = localStorage.getItem('unitGPSOverrides');
-          const newOverrides = savedOverrides ? JSON.parse(savedOverrides).filter((override: UnitGPSOverride) => override.enabled) : [];
-          const newOverridesStr = JSON.stringify(newOverrides);
-
-          // Only update if overrides actually changed
-          if (currentOverrides !== newOverridesStr) {
-            console.log("📍 Map View: GPS overrides changed, updating data");
-            setGpsOverrides(newOverrides);
-            // Re-process GPS data with new overrides
-            const gpsData = processGPSData(logs);
-            if (mountedRef.current) {
-              setUnitsGPSData(gpsData);
-            }
-          }
-        } catch (error) {
-          console.warn("Map View: Error checking GPS overrides:", error instanceof Error ? error.message : String(error));
-        }
+  // Manual replay helper - replays latest hop per unit immediately (for debugging/testing)
+  const replayLatestHopsNow = () => {
+    console.log('MapView: manual replay triggered');
+    const cutoff = Date.now() - (15 * 60 * 1000);
+    const latestPerUnit = new Map();
+    links.forEach(l => {
+      const t = new Date(l.time).getTime();
+      if (t < cutoff) return;
+      const prev = latestPerUnit.get(l.unitId);
+      if (!prev || new Date(l.time).getTime() > new Date(prev.time).getTime()) {
+        latestPerUnit.set(l.unitId, l);
       }
-    }, 2000); // Check every 2 seconds
-
-    return () => clearInterval(interval);
-  }, [gpsOverrides, processGPSData, logs]);
+    });
+    const items = Array.from(latestPerUnit.values());
+    items.forEach((link, idx) => {
+      const unit = unitsGPSData.find(u => u.unitId === link.unitId);
+      if (!unit) return;
+      const start = [unit.latestPosition.latitude, unit.latestPosition.longitude];
+      const end = [link.serverLat, link.serverLong];
+      if (!mapRef.current) {
+        pendingReplayRef.current.push({ start, end, unitId: link.unitId, serverId: link.serverId });
+      } else {
+        setTimeout(() => { try { animateHop(start, end, 1000); } catch (e) { console.error('animateHop manual error', e); } }, idx * 250);
+      }
+    });
+  };
 
   if (loading) {
     return (
@@ -700,6 +976,16 @@ export default function MapViewContent() {
             <span>Override Sync</span>
           </Button>
 
+          <Button
+            onClick={() => { replayLatestHopsNow(); }}
+            variant="outline"
+            size="sm"
+            className="flex items-center space-x-2"
+          >
+            <RefreshCw className="w-4 h-4" />
+            <span>Play Recent Hops</span>
+          </Button>
+
           {lastUpdate && (
             <div className="text-sm text-slate-600 dark:text-slate-400">
               Updated: {lastUpdate.toLocaleTimeString()}
@@ -742,9 +1028,10 @@ export default function MapViewContent() {
                 <div className="w-3 h-3 rounded-full bg-purple-500 border border-white"></div>
                 <span>Shore Stations</span>
               </div>
-              <div className="flex items-center space-x-2">
-                <div className="w-3 h-3 rounded-full bg-blue-500 border-2 border-orange-400"></div>
-                <span>GPS Override</span>
+              <div className="ml-4 flex items-center space-x-2">
+                <Button size="sm" variant="outline" onClick={() => setShowTracks(s => !s)}>
+                  {showTracks ? 'Hide Tracks' : 'Show Tracks'}
+                </Button>
               </div>
             </div>
           </CardTitle>
@@ -755,140 +1042,176 @@ export default function MapViewContent() {
         <CardContent>
           <div className="h-[600px] w-full rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700">
             {unitsGPSData.length > 0 ? (
-              <MapContainer
-                center={CHARLESTON_CENTER}
-                zoom={11}
-                style={{ height: '100%', width: '100%' }}
-                whenCreated={(m) => {
+              (viewMode === 'leaflet') ? (
+                <MapContainer
+                  center={CHARLESTON_CENTER}
+                  zoom={11}
+                  style={{ height: '100%', width: '100%' }}
+                  whenCreated={(m) => {
+                  console.log('MapView: whenCreated map, setting mapRef and running queued replays', (pendingReplayRef.current||[]).length);
                   mapRef.current = m;
+                  try { m.invalidateSize(); } catch(e){}
+
                   if (pendingCenterRef.current) {
                     const c = pendingCenterRef.current;
                     try { m.flyTo([c.lat, c.lon], 14, { duration: 0.6 }); } catch { }
                     pendingCenterRef.current = null;
                   }
+                  // run any queued replay animations (staggered)
+                  try {
+                    const pending = pendingReplayRef.current || [];
+                    pending.forEach((p, idx) => {
+                      const delay = idx * 300;
+                      console.log('MapView: executing queued replay', idx, 'delay', delay, 'start', p.start, 'end', p.end);
+                      setTimeout(() => {
+                        try { animateHop(p.start, p.end, 1000); } catch (e) { console.error('animateHop queued error', e); }
+                      }, delay);
+                    });
+                    pendingReplayRef.current = [];
+                  } catch(e) { console.error('MapView: error running queued replays', e); }
                 }}
-              >
-                <TileLayer
-                  attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
-                  url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
-                />
+                >
+                  <TileLayer
+                    attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+                    url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
+                  />
 
-                {/* Server markers */}
-                {servers.map((srv) => {
-                  // Skip invalid server coordinates at 0,0
-                  if (isZeroCoord(srv.latitude, srv.longitude)) return null;
-                  const isRecent = Date.now() - new Date(srv.lastSeen).getTime() < RECENT_LINK_WINDOW_MS;
-                  const icon = createServerIcon(isRecent);
-                  return (
-                    <Marker key={`server-${srv.id}`} position={[srv.latitude, srv.longitude]} icon={icon}>
-                      <Popup>
-                        <div className="space-y-1 text-sm">
-                          <div className="font-semibold">Server {srv.id}</div>
-                          <div>Lat: {srv.latitude.toFixed(6)}</div>
-                          <div>Lng: {srv.longitude.toFixed(6)}</div>
-                          <div>Last Seen: {new Date(srv.lastSeen).toLocaleString()}</div>
-                          <div className="text-xs text-muted-foreground">Messages: {srv.count}</div>
-                        </div>
-                      </Popup>
-                    </Marker>
-                  );
-                })}
+                  <MapReady mapRef={mapRef} pendingReplayRef={pendingReplayRef} />
 
-                {/* Unit-to-server links (recent) */}
-                {links.map((link) => {
-                  const unit = unitsGPSData.find(u => u.unitId === link.unitId);
-                  if (!unit) return null;
-
-                  // Skip links where either endpoint is invalid 0,0
-                  if (isZeroCoord(unit.latestPosition.latitude, unit.latestPosition.longitude) || isZeroCoord(link.serverLat, link.serverLong)) return null;
-
-                  const isRecent = Date.now() - new Date(link.time).getTime() < RECENT_LINK_WINDOW_MS;
-                  const positions: [number, number][] = [
-                    [unit.latestPosition.latitude, unit.latestPosition.longitude],
-                    [link.serverLat, link.serverLong],
-                  ];
-                  return (
-                    <Polyline
-                      key={`link-${link.unitId}-${link.serverId}`}
-                      positions={positions}
-                      color={isRecent ? '#0ea5e9' : '#94a3b8'}
-                      dashArray={isRecent ? undefined : '6 6'}
-                      weight={isRecent ? 3 : 2}
-                      opacity={0.7}
-                    />
-                  );
-                })}
-
-                {unitsGPSData.map((unit) => {
-                  // Skip units that are at 0,0 just in case
-                  if (isZeroCoord(unit.latestPosition.latitude, unit.latestPosition.longitude)) return null;
-
-                  const isRecent = isRecentPosition(unit.latestPosition.time);
-                  const isOverride = unit.latestPosition.isOverride || false;
-                  const icon = createUnitIcon(unit.unitType, isRecent, isOverride);
-
-                  return (
-                    <React.Fragment key={unit.unitId}>
-                      {/* Current position marker */}
-                      <Marker
-                        position={[unit.latestPosition.latitude, unit.latestPosition.longitude]}
-                        icon={icon}
-                      >
+                  {/* Server markers */}
+                  {servers.map((srv) => {
+                    // Skip invalid server coordinates at 0,0
+                    if (isZeroCoord(srv.latitude, srv.longitude)) return null;
+                    const isRecent = Date.now() - new Date(srv.lastSeen).getTime() < RECENT_LINK_WINDOW_MS;
+                    const icon = createServerIcon(isRecent);
+                    return (
+                      <Marker key={`server-${srv.id}`} position={[srv.latitude, srv.longitude]} icon={icon} title={srv.id} pane={'systemsPane'}>
                         <Popup>
-                          <div className="space-y-3">
-                            <div className="font-semibold text-lg">
-                              {getUnitDisplayName(unit.unitId)}
-                              {isOverride && (
-                                <span className="ml-2 px-2 py-1 bg-orange-100 text-orange-800 text-xs rounded-full">
-                                  Override
-                                </span>
-                              )}
-                            </div>
-                            <div className="space-y-1 text-sm">
-                              <div><strong>Position:</strong></div>
-                              <div>Lat: {unit.latestPosition.latitude.toFixed(6)}</div>
-                              <div>Lng: {unit.latestPosition.longitude.toFixed(6)}</div>
-                              {!isOverride && unit.latestPosition.altitude && (
-                                <div>Alt: {unit.latestPosition.altitude}m</div>
-                              )}
-                              {!isOverride && unit.latestPosition.satellites && (
-                                <div>Satellites: {unit.latestPosition.satellites}</div>
-                              )}
-                              <div><strong>{isOverride ? 'Override Set:' : 'Last Update:'}</strong></div>
-                              <div>{new Date(unit.latestPosition.time).toLocaleString()}</div>
-                              {(() => {
-                                const unitLinks = links.filter(l => l.unitId === unit.unitId).sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
-                                if (unitLinks.length === 0) return null;
-                                const latest = unitLinks[0];
-                                return (
-                                  <div className="mt-2 text-xs">
-                                    <div className="font-medium">Last Reached Server</div>
-                                    <div>ID: {latest.serverId}</div>
-                                    <div>At: {new Date(latest.time).toLocaleString()}</div>
-                                  </div>
-                                );
-                              })()}
-                              {isOverride && (
-                                <div className="text-xs text-orange-600 font-medium">
-                                  This is a manually set GPS override position
-                                </div>
-                              )}
-                            </div>
-                            <Button
-                              onClick={() => handleViewUnitDetails(unit.unitId)}
-                              size="sm"
-                              className="w-full flex items-center space-x-2"
-                            >
-                              <ExternalLink className="w-4 h-4" />
-                              <span>View Details</span>
-                            </Button>
+                          <div className="space-y-1 text-sm">
+                            <div className="font-semibold">Server {srv.id}</div>
+                            <div>Lat: {srv.latitude.toFixed(6)}</div>
+                            <div>Lng: {srv.longitude.toFixed(6)}</div>
+                            <div>Last Seen: {new Date(srv.lastSeen).toLocaleString()}</div>
+                            <div className="text-xs text-muted-foreground">Messages: {srv.count}</div>
                           </div>
                         </Popup>
                       </Marker>
-                    </React.Fragment>
-                  );
-                })}
-              </MapContainer>
+                    );
+                  })}
+
+                  {/* Unit-to-server links (recent) */}
+                  {links.map((link) => {
+                    const unit = unitsGPSData.find(u => u.unitId === link.unitId);
+                    if (!unit) return null;
+
+                    // Skip links where either endpoint is invalid 0,0
+                    if (isZeroCoord(unit.latestPosition.latitude, unit.latestPosition.longitude) || isZeroCoord(link.serverLat, link.serverLong)) return null;
+
+                    const positions: [number, number][] = [
+                      [unit.latestPosition.latitude, unit.latestPosition.longitude],
+                      [link.serverLat, link.serverLong],
+                    ];
+                    return (
+                      <Polyline
+                        key={`link-${link.unitId}-${link.serverId}`}
+                        positions={positions}
+                        color={'#0ea5e9'}
+                        dashArray={'6 6'}
+                        weight={2}
+                        opacity={0.7}
+                        pane={'messagePane'}
+                      />
+                    );
+                  })}
+
+                  {unitsGPSData.map((unit) => {
+                    // Skip units that are at 0,0 just in case
+                    if (isZeroCoord(unit.latestPosition.latitude, unit.latestPosition.longitude)) return null;
+
+                    const isRecent = isRecentPosition(unit.latestPosition.time);
+                    const isOverride = unit.latestPosition.isOverride || false;
+                    const icon = createUnitIcon(unit.unitType, isRecent, isOverride);
+
+                    return (
+                      <React.Fragment key={unit.unitId}>
+                        {/* Unit tracks */}
+                        {showTracks && unit.track.length > 1 && (
+                          <Polyline
+                            positions={unit.track.map(pos => [pos.latitude, pos.longitude] as [number, number])}
+                            color={unit.unitType === 'buoy' ? '#3b82f6' : '#8b5cf6'}
+                            weight={2}
+                            opacity={0.6}
+                            pane={'messagePane'}
+                          />
+                        )}
+
+                        {/* Current position marker */}
+                        <Marker
+                        position={[unit.latestPosition.latitude, unit.latestPosition.longitude]}
+                        icon={icon}
+                        title={unit.unitId}
+                        pane={'systemsPane'}
+                      >
+                          <Popup>
+                            <div className="space-y-3">
+                              <div className="font-semibold text-lg">
+                                {getUnitDisplayName(unit.unitId)}
+                                {isOverride && (
+                                  <span className="ml-2 px-2 py-1 bg-orange-100 text-orange-800 text-xs rounded-full">
+                                    Override
+                                  </span>
+                                )}
+                              </div>
+                              <div className="space-y-1 text-sm">
+                                <div><strong>Position:</strong></div>
+                                <div>Lat: {unit.latestPosition.latitude.toFixed(6)}</div>
+                                <div>Lng: {unit.latestPosition.longitude.toFixed(6)}</div>
+                                {!isOverride && unit.latestPosition.altitude && (
+                                  <div>Alt: {unit.latestPosition.altitude}m</div>
+                                )}
+                                {!isOverride && unit.latestPosition.satellites && (
+                                  <div>Satellites: {unit.latestPosition.satellites}</div>
+                                )}
+                                <div><strong>{isOverride ? 'Override Set:' : 'Last Update:'}</strong></div>
+                                <div>{new Date(unit.latestPosition.time).toLocaleString()}</div>
+                                {(() => {
+                                  const unitLinks = links.filter(l => l.unitId === unit.unitId).sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
+                                  if (unitLinks.length === 0) return null;
+                                  const latest = unitLinks[0];
+                                  return (
+                                    <div className="mt-2 text-xs">
+                                      <div className="font-medium">Last Reached Server</div>
+                                      <div>ID: {latest.serverId}</div>
+                                      <div>At: {new Date(latest.time).toLocaleString()}</div>
+                                    </div>
+                                  );
+                                })()}
+                                {isOverride && (
+                                  <div className="text-xs text-orange-600 font-medium">
+                                    This is a manually set GPS override position
+                                  </div>
+                                )}
+                              </div>
+                              <Button
+                                onClick={() => handleViewUnitDetails(unit.unitId)}
+                                size="sm"
+                                className="w-full flex items-center space-x-2"
+                              >
+                                <ExternalLink className="w-4 h-4" />
+                                <span>View Details</span>
+                              </Button>
+                            </div>
+                          </Popup>
+                        </Marker>
+                      </React.Fragment>
+                    );
+                  })}
+                </MapContainer>
+              ) : (
+                <ErrorBoundary>
+                <DeckMapViewLoader unitsGPSData={unitsGPSData} center={CHARLESTON_CENTER} />
+                </ErrorBoundary>
+              )
             ) : (
               <div className="flex items-center justify-center h-full text-center">
                 <div>

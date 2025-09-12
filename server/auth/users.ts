@@ -8,6 +8,8 @@ interface User {
   passwordHash: string;
   email?: string;
   createdAt: string;
+  // Optional list of unit IDs this user is allowed to see
+  allowedUnits?: string[];
 }
 
 interface UserStore {
@@ -50,9 +52,9 @@ function saveUsers(store: UserStore): void {
   }
 }
 
-export async function createUser(username: string, password: string, email?: string): Promise<User | null> {
+export async function createUser(username: string, password: string, email?: string, allowedUnits?: string[]): Promise<User | null> {
   const store = loadUsers();
-  
+
   // Check if user already exists
   if (store.users.find(u => u.username === username)) {
     return null;
@@ -60,18 +62,19 @@ export async function createUser(username: string, password: string, email?: str
 
   const saltRounds = 12;
   const passwordHash = await hash(password, saltRounds);
-  
+
   const newUser: User = {
     id: Date.now().toString(),
     username,
     passwordHash,
     email,
-    createdAt: new Date().toISOString()
+    createdAt: new Date().toISOString(),
+    allowedUnits: allowedUnits || []
   };
 
   store.users.push(newUser);
   saveUsers(store);
-  
+
   return newUser;
 }
 
@@ -124,6 +127,20 @@ export async function updateUserPassword(userId: string, newPassword: string): P
   }
 }
 
+export function setAllowedUnits(userId: string, allowedUnits: string[]): boolean {
+  try {
+    const store = loadUsers();
+    const userIndex = store.users.findIndex(u => u.id === userId);
+    if (userIndex === -1) return false;
+    store.users[userIndex].allowedUnits = allowedUnits;
+    saveUsers(store);
+    return true;
+  } catch (error) {
+    console.error('Error updating allowedUnits:', error);
+    return false;
+  }
+}
+
 // Initialize with default admin user if no users exist
 export async function initializeDefaultUser(): Promise<void> {
   const store = loadUsers();
@@ -136,3 +153,5 @@ export async function initializeDefaultUser(): Promise<void> {
     }
   }
 }
+
+export { createUser as createUserWithAllowedUnits };

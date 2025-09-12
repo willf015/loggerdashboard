@@ -2,6 +2,8 @@ export interface User {
   id: string;
   username: string;
   email?: string;
+  // Optional list of allowed unit IDs (permissions)
+  allowedUnits?: string[];
 }
 
 export interface LoginRequest {

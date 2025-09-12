@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useCallback } from "react";
+import ErrorBoundary from '@/components/ui/ErrorBoundary';
 import { Button } from "@/components/ui/button";
+// Deck/3D view removed — stubbed out
+const DeckMapViewLoader = (_props: any) => null;
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { MapContainer, TileLayer, Marker, Popup, Polyline } from 'react-leaflet';
@@ -55,6 +58,7 @@ interface UnitGPSData {
 
 // Charleston, SC area coordinates
 const CHARLESTON_CENTER: [number, number] = [32.7767, -79.9311];
+
 
 export default function MapView() {
   const [logs, setLogs] = useState<LogEntry[]>([]);
@@ -276,7 +280,9 @@ export default function MapView() {
               >
                 {showTracks ? 'Hide' : 'Show'} Tracks
               </Button>
-              
+
+              {/* 3D view removed */}
+
               <Button
                 onClick={fetchLogsAndProcessGPS}
                 disabled={loading}
@@ -343,66 +349,66 @@ export default function MapView() {
           <CardContent>
             <div className="h-[600px] w-full rounded-lg overflow-hidden border border-slate-200">
               {unitsGPSData.length > 0 ? (
-                <MapContainer
-                  center={CHARLESTON_CENTER}
-                  zoom={11}
-                  style={{ height: '100%', width: '100%' }}
-                  key={`map-${unitsGPSData.length}-${showTracks}`}
-                >
-                  <TileLayer
-                    attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-                    url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                  />
+                  <MapContainer
+                    center={CHARLESTON_CENTER}
+                    zoom={11}
+                    style={{ height: '100%', width: '100%' }}
+                    key={`map-${unitsGPSData.length}-${showTracks}`}
+                  >
+                    <TileLayer
+                      attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                      url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                    />
 
-                  {unitsGPSData.map((unit) => {
-                    const isRecent = isRecentPosition(unit.latestPosition.time);
-                    const icon = createUnitIcon(unit.unitType, isRecent);
+                    {unitsGPSData.map((unit) => {
+                      const isRecent = isRecentPosition(unit.latestPosition.time);
+                      const icon = createUnitIcon(unit.unitType, isRecent);
 
-                    return (
-                      <React.Fragment key={unit.unitId}>
-                        {/* Unit tracks */}
-                        {showTracks && unit.track.length > 1 && (
-                          <Polyline
-                            positions={unit.track.map(pos => [pos.latitude, pos.longitude] as [number, number])}
-                            color={unit.unitType === 'buoy' ? '#3b82f6' : '#8b5cf6'}
-                            weight={2}
-                            opacity={0.6}
-                          />
-                        )}
+                      return (
+                        <React.Fragment key={unit.unitId}>
+                          {/* Unit tracks */}
+                          {showTracks && unit.track.length > 1 && (
+                            <Polyline
+                              positions={unit.track.map(pos => [pos.latitude, pos.longitude] as [number, number])}
+                              color={unit.unitType === 'buoy' ? '#3b82f6' : '#8b5cf6'}
+                              weight={2}
+                              opacity={0.6}
+                            />
+                          )}
 
-                        {/* Current position marker */}
-                        <Marker
-                          position={[unit.latestPosition.latitude, unit.latestPosition.longitude]}
-                          icon={icon}
-                        >
-                          <Popup>
-                            <div className="space-y-2">
-                              <div className="font-semibold text-lg">
-                                {getUnitDisplayName(unit.unitId)}
-                              </div>
-                              <div className="space-y-1 text-sm">
-                                <div><strong>Position:</strong></div>
-                                <div>Lat: {unit.latestPosition.latitude.toFixed(6)}</div>
-                                <div>Lng: {unit.latestPosition.longitude.toFixed(6)}</div>
-                                {unit.latestPosition.altitude && (
-                                  <div>Alt: {unit.latestPosition.altitude}m</div>
-                                )}
-                                {unit.latestPosition.satellites && (
-                                  <div>Satellites: {unit.latestPosition.satellites}</div>
-                                )}
-                                <div><strong>Last Update:</strong></div>
-                                <div>{new Date(unit.latestPosition.time).toLocaleString()}</div>
-                                <div className="text-xs text-muted-foreground">
-                                  Track: {unit.track.length} GPS points
+                          {/* Current position marker */}
+                          <Marker
+                            position={[unit.latestPosition.latitude, unit.latestPosition.longitude]}
+                            icon={icon}
+                          >
+                            <Popup>
+                              <div className="space-y-2">
+                                <div className="font-semibold text-lg">
+                                  {getUnitDisplayName(unit.unitId)}
+                                </div>
+                                <div className="space-y-1 text-sm">
+                                  <div><strong>Position:</strong></div>
+                                  <div>Lat: {unit.latestPosition.latitude.toFixed(6)}</div>
+                                  <div>Lng: {unit.latestPosition.longitude.toFixed(6)}</div>
+                                  {unit.latestPosition.altitude && (
+                                    <div>Alt: {unit.latestPosition.altitude}m</div>
+                                  )}
+                                  {unit.latestPosition.satellites && (
+                                    <div>Satellites: {unit.latestPosition.satellites}</div>
+                                  )}
+                                  <div><strong>Last Update:</strong></div>
+                                  <div>{new Date(unit.latestPosition.time).toLocaleString()}</div>
+                                  <div className="text-xs text-muted-foreground">
+                                    Track: {unit.track.length} GPS points
+                                  </div>
                                 </div>
                               </div>
-                            </div>
-                          </Popup>
-                        </Marker>
-                      </React.Fragment>
-                    );
-                  })}
-                </MapContainer>
+                            </Popup>
+                          </Marker>
+                        </React.Fragment>
+                      );
+                    })}
+                  </MapContainer>
               ) : (
                 <div className="flex items-center justify-center h-full text-center">
                   <div>

@@ -47,10 +47,46 @@ export async function oauthLogin(req: Request, res: Response): Promise<void> {
 
     console.log(`🔑 Attempting OAuth token request for client: ${clientId}`);
 
-    // Get access token
-    const tokenInfo = await oauthService.getAccessToken();
+    // Try to get access token from configured OAuth server
+    let tokenInfo = null;
+    try {
+      tokenInfo = await oauthService.getAccessToken();
+    } catch (e) {
+      console.warn('OAuth service getAccessToken error:', e);
+      tokenInfo = null;
+    }
 
+    // If token couldn't be obtained from external OAuth server, allow a local credentials fallback
     if (!tokenInfo) {
+      console.log('🔁 OAuth token not obtained from external provider, attempting local credentials fallback');
+      try {
+        const { validateUser } = await import('../auth/users');
+        const { generateToken } = await import('../auth/middleware');
+        const localUser = await validateUser(clientId, clientSecret);
+        if (localUser) {
+          const jwt = generateToken(localUser.id, localUser.username);
+          const expiresAt = Date.now() + 24 * 60 * 60 * 1000;
+          console.log(`✅ Local credentials fallback succeeded for user: ${localUser.username}`);
+          const responseData = {
+            success: true,
+            token: jwt,
+            tokenType: 'jwt',
+            expiresAt,
+            user: {
+              id: localUser.id,
+              username: localUser.username,
+              email: localUser.email,
+              allowedUnits: (localUser as any).allowedUnits || []
+            }
+          };
+          res.setHeader('Content-Type', 'application/json');
+          res.json(responseData);
+          return;
+        }
+      } catch (err) {
+        console.warn('Local credentials fallback error:', err);
+      }
+
       console.error(`❌ OAuth token request failed for client: ${clientId}`);
       res.status(401).json({
         success: false,
@@ -69,7 +105,8 @@ export async function oauthLogin(req: Request, res: Response): Promise<void> {
       expiresAt: tokenInfo.expiresAt,
       user: {
         id: `oauth_${clientId}`,
-        username: `OAuth Client (${clientId})`,
+        // Use clientId as username to allow mapping to admin role when clientId === 'tide'
+        username: clientId,
         email: undefined
       }
     };

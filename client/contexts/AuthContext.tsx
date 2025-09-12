@@ -198,10 +198,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         ok: response.ok
       });
 
-      // Read response text once to avoid "body stream already read" error
+      // Read response text from a clone to avoid "body stream already read" errors if something else consumed it
       let responseText: string;
       try {
-        responseText = await response.text();
+        responseText = await response.clone().text();
       } catch (readError) {
         console.error('Failed to read OAuth response:', readError);
         return { success: false, error: 'Failed to read server response' };

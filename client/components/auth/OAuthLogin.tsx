@@ -5,6 +5,7 @@ import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { Alert, AlertDescription } from '../ui/alert';
+import AccountRequestForm from './AccountRequestForm';
 
 export function OAuthLogin() {
   const { oauthLogin } = useAuth();
@@ -93,6 +94,12 @@ export function OAuthLogin() {
             {isLoading ? 'Authenticating...' : 'Login with TIDE OAuth'}
           </Button>
         </form>
+
+        <div className="mt-4 border-t pt-4">
+          <h4 className="text-sm font-medium">Request an account</h4>
+          <p className="text-xs text-gray-600 mb-2">If you don't have credentials, request an account and an administrator will review it.</p>
+          <AccountRequestForm />
+        </div>
 
       </CardContent>
     </Card>

@@ -25,13 +25,18 @@
     "builder:dev": "npx @builder.io/cli dev"
   },
   "dependencies": {
+    "@deck.gl/core": "^9.1.14",
+    "@deck.gl/layers": "^9.1.14",
+    "@deck.gl/react": "^9.1.14",
     "bcrypt": "^6.0.0",
     "cookie-parser": "^1.4.7",
     "dotenv": "^17.2.1",
     "express": "^5.1.0",
     "jsonwebtoken": "^9.0.2",
     "leaflet": "^1.9.4",
+    "maplibre-gl": "^2.4.0",
     "react-leaflet": "^4.2.1",
+    "react-map-gl": "^7.1.9",
     "zod": "^3.25.76"
   },
   "devDependencies": {

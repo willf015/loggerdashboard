@@ -25,7 +25,8 @@ export async function login(req: Request, res: Response): Promise<void> {
       user: {
         id: user.id,
         username: user.username,
-        email: user.email
+        email: user.email,
+        allowedUnits: (user as any).allowedUnits || []
       }
     });
   } catch (error) {
@@ -62,7 +63,8 @@ export async function register(req: Request, res: Response): Promise<void> {
       user: {
         id: user.id,
         username: user.username,
-        email: user.email
+        email: user.email,
+        allowedUnits: (user as any).allowedUnits || []
       }
     });
   } catch (error) {
