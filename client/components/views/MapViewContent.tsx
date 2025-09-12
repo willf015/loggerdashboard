@@ -138,6 +138,12 @@ export default function MapViewContent() {
   const hasReplayedRef = useRef(false);
   const pendingFlushTimerRef = useRef<number | null>(null);
 
+  // Refs for selective state updates to avoid full refresh
+  const logsRef = useRef<LogEntry[] | null>(null);
+  const unitsRef = useRef<UnitGPSData[] | null>(null);
+  const serversRef = useRef<ServerNode[] | null>(null);
+  const linksRef = useRef<UnitToServerLink[] | null>(null);
+
   // Refs for cleanup and error handling
   const mountedRef = useRef(true);
   const controllerRef = useRef<AbortController | null>(null);
@@ -415,7 +421,7 @@ export default function MapViewContent() {
   }, []);
 
   // Fetch logs and process GPS data
-  const fetchLogsAndProcessGPS = useCallback(async () => {
+  const fetchLogsAndProcessGPS = useCallback(async (silent: boolean = false) => {
     // Clean up any existing fetch request
     if (controllerRef.current) {
       controllerRef.current.abort('Superseded by new request');
@@ -427,8 +433,10 @@ export default function MapViewContent() {
 
     if (!mountedRef.current) return;
 
-    setLoading(true);
-    setError(null);
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
 
     let timeoutId: NodeJS.Timeout | null = null;
 
@@ -473,20 +481,96 @@ export default function MapViewContent() {
       if (!mountedRef.current) return;
 
       const allLogs = Array.isArray(data) ? data : [];
-      setLogs(allLogs);
+      // store raw logs for debugging only when changed
+      try {
+        const prevLogs = logsRef.current;
+        const newLogsStr = JSON.stringify(allLogs.map(l => ({ time: l.time, origin: l.origin?.id }))).slice(0, 50000);
+        if (JSON.stringify(prevLogs?.slice(0, 200) || []) !== newLogsStr.slice(0, 200)) {
+          setLogs(allLogs);
+          logsRef.current = allLogs;
+        }
+      } catch (e) {
+        setLogs(allLogs);
+        logsRef.current = allLogs;
+      }
 
       // Process GPS data for all units (will include overrides)
       const gpsData = processGPSData(allLogs);
-      setUnitsGPSData(gpsData);
+      // Only update units state when latest timestamps changed to avoid re-mounting map
+      const unitsChanged = (() => {
+        const prev = unitsRef.current || [];
+        if (prev.length !== gpsData.length) return true;
+        const prevMap = new Map(prev.map(u => [u.unitId, u.latestPosition.timestamp]));
+        for (const u of gpsData) {
+          const prevTs = prevMap.get(u.unitId);
+          if (!prevTs || prevTs !== (u.latestPosition as any).timestamp) return true;
+        }
+        return false;
+      })();
+      if (unitsChanged) {
+        setUnitsGPSData(gpsData);
+        unitsRef.current = gpsData;
+      }
 
       // Process server nodes and unit-to-server links
-      const { servers, links } = processServersAndLinks(allLogs);
-      setServers(servers);
-      setLinks(links);
+      const { servers: newServers, links: newLinks } = processServersAndLinks(allLogs);
 
-      setLastUpdate(new Date());
+      // update servers only when changed
+      const serversChanged = (() => {
+        const prev = serversRef.current || [];
+        if (prev.length !== newServers.length) return true;
+        const prevMap = new Map(prev.map(s => [s.id, s.lastSeen]));
+        for (const s of newServers) {
+          if (!prevMap.has(s.id) || prevMap.get(s.id) !== s.lastSeen) return true;
+        }
+        return false;
+      })();
+      if (serversChanged) {
+        setServers(newServers);
+        serversRef.current = newServers;
+      }
 
-      console.log("🗺️ Map View: Processed GPS data for", gpsData.length, "units and", servers.length, "servers with", links.length, "links");
+      // update links only when changed; animate newly arrived recent links
+      const newlyArrivedLinks: UnitToServerLink[] = [];
+      const linksChanged = (() => {
+        const prev = linksRef.current || [];
+        const prevMap = new Map(prev.map(l => [`${l.unitId}|${l.serverId}`, l.time]));
+        // detect any new or updated
+        for (const l of newLinks) {
+          const key = `${l.unitId}|${l.serverId}`;
+          const prevTime = prevMap.get(key);
+          if (!prevTime || new Date(l.time).getTime() > new Date(prevTime).getTime()) {
+            // consider as new/updated
+            if (Date.now() - new Date(l.time).getTime() < 20000) {
+              newlyArrivedLinks.push(l);
+            }
+            return true; // we'll set entire links array
+          }
+        }
+        if (prev.length !== newLinks.length) return true;
+        return false;
+      })();
+
+      if (linksChanged) {
+        setLinks(newLinks);
+        linksRef.current = newLinks;
+      }
+
+      const anyChange = (unitsChanged || serversChanged || linksChanged || newlyArrivedLinks.length > 0);
+      if (anyChange) setLastUpdate(new Date());
+
+      console.log("🗺️ Map View: Processed GPS data for", gpsData.length, "units and", newServers.length, "servers with", newLinks.length, "links", "changed:", { unitsChanged, serversChanged, linksChanged, newlyArrivedLinks: newlyArrivedLinks.length });
+
+      // Trigger animations only for newly arrived links (avoid full page refresh)
+      if (newlyArrivedLinks.length > 0 && mapRef.current) {
+        newlyArrivedLinks.forEach((link, idx) => {
+          const unit = (unitsRef.current || []).find(u => u.unitId === link.unitId);
+          if (!unit) return;
+          const start = [unit.latestPosition.latitude, unit.latestPosition.longitude] as [number, number];
+          const end = [link.serverLat, link.serverLong] as [number, number];
+          setTimeout(() => { try { animateHop(start, end, 1000); } catch (e) { console.error('animateHop on poll error', e); } }, idx * 250);
+        });
+      }
 
       // If URL has center param, fly to it and optionally highlight server
       try {
@@ -504,24 +588,31 @@ export default function MapViewContent() {
               pendingCenterRef.current = { lat, lon };
             }
 
-            // Temporary highlight: draw a pulsing circle at the target location
-            if (serverIdParam) {
-              // create a transient layer on the map
-              const highlight = L.circle([lat, lon], {
-                color: '#f97316',
-                weight: 2,
-                radius: 80,
-                fill: false,
-              });
-              // add to map when ready
+                      if (serverIdParam) {
+              // create a transient layer on the map using circleMarker so radius is in pixels and scales with zoom
               const addHighlight = () => {
                 try {
                   const m = mapRef.current;
                   if (m) {
-                    highlight.addTo(m);
-                    setTimeout(() => { try { m.removeLayer(highlight); } catch {} }, 6000);
+                    const baseRadius = Math.max(8, Math.round(8 + (m.getZoom() - 5) * 4));
+                    const highlight = L.circleMarker([lat, lon], {
+                      color: '#f97316',
+                      weight: 2,
+                      radius: baseRadius,
+                      fill: false,
+                      pane: 'animationPane'
+                    }).addTo(m);
+
+                    // expand the pixel radius for the pulse animation
+                    let pr = baseRadius;
+                    const grow = setInterval(() => {
+                      pr += Math.max(2, Math.round(baseRadius * 0.25));
+                      try { (highlight as any).setRadius(pr); } catch (e) {}
+                    }, 200);
+
+                    setTimeout(() => { try { clearInterval(grow); m.removeLayer(highlight); } catch {} }, 6000);
                   }
-                } catch {}
+                } catch (e) { console.error('addHighlight error', e); }
               };
               if (mapRef.current) addHighlight(); else pendingCenterRef.current = { lat, lon };
             }
@@ -604,32 +695,53 @@ export default function MapViewContent() {
     fetchLogsAndProcessGPS();
   }, []); // Remove fetchLogsAndProcessGPS dependency to prevent infinite loop
 
+  // Auto-refresh polling: periodically fetch logs so map updates when Flask receives new messages
+  const [autoRefreshMs] = useState<number>(5000); // poll every 5s
+  useEffect(() => {
+    let mounted = true;
+    const tick = async () => {
+      if (!mountedRef.current) return;
+      try {
+        // Avoid overlapping fetches
+        if (controllerRef.current) return;
+        await fetchLogsAndProcessGPS(true);
+      } catch (e) {
+        // ignore polling errors - fetchLogsAndProcessGPS handles error state
+      }
+    };
+
+    const id = window.setInterval(() => { tick(); }, autoRefreshMs);
+    return () => { mounted = false; clearInterval(id); };
+  }, [autoRefreshMs, fetchLogsAndProcessGPS]);
+
   // GPS overrides removed — no storage listeners or periodic checks required
 
-  // Keep displayed units/links/servers filtered by user permissions (re-applied whenever user or logs change)
+  // Apply permissions when user changes — re-filter the currently-stored data without re-fetching
   useEffect(() => {
     if (!mountedRef.current) return;
     try {
-      const gpsData = processGPSData(logs);
-      const { servers: srv, links: lks } = processServersAndLinks(logs);
-      if (user && Array.isArray(user.allowedUnits) && user.allowedUnits.length > 0) {
-        const allowed = new Set(user.allowedUnits);
-        const filteredUnits = gpsData.filter(u => allowed.has(u.unitId));
-        const filteredLinks = lks.filter(l => allowed.has(l.unitId));
-        const filteredServers = srv.filter(s => filteredLinks.some(l => l.serverId === s.id));
+      const allowed = user && Array.isArray(user.allowedUnits) && user.allowedUnits.length > 0 ? new Set(user.allowedUnits) : null;
+      const baseUnits = unitsRef.current || unitsGPSData;
+      const baseLinks = linksRef.current || links;
+      const baseServers = serversRef.current || servers;
+
+      if (allowed) {
+        const filteredUnits = (baseUnits || []).filter(u => allowed.has(u.unitId));
+        const filteredLinks = (baseLinks || []).filter(l => allowed.has(l.unitId));
+        const filteredServers = (baseServers || []).filter(s => filteredLinks.some(l => l.serverId === s.id));
         setUnitsGPSData(filteredUnits);
         setServers(filteredServers);
         setLinks(filteredLinks);
         console.log('MapView: applied permissions (effect), showing', filteredUnits.length, 'units');
       } else {
-        setUnitsGPSData(gpsData);
-        setServers(srv);
-        setLinks(lks);
+        if (baseUnits) setUnitsGPSData(baseUnits);
+        if (baseServers) setServers(baseServers);
+        if (baseLinks) setLinks(baseLinks);
       }
     } catch (e) {
       // ignore
     }
-  }, [user, logs, processGPSData, processServersAndLinks]);
+  }, [user]);
 
   // Animate a small "hop" along the unit->server line when a new link/message arrives
   const prevLinksRef = useRef<UnitToServerLink[]>([]);
@@ -856,20 +968,21 @@ export default function MapViewContent() {
 
         // arrival pulse (larger visible ring)
         try {
-          const pulse = L.circle(end, {
+          // use circleMarker so radius is in pixels and visible when zoomed out
+          const baseRadius = Math.max(8, Math.round(8 + (map.getZoom() - 5) * 4));
+          const pulse = L.circleMarker(end, {
             color: '#34d399',
             weight: 2,
-            radius: 100,
+            radius: baseRadius,
             fill: false,
             pane: 'animationPane'
           }).addTo(map);
 
-          // subtle expand animation using setInterval
-          const initialRadius = 40;
-          let pr = initialRadius;
+          // subtle expand animation using setInterval (increase pixel radius)
+          let pr = baseRadius;
           const grow = setInterval(() => {
-            pr += 40;
-            try { pulse.setRadius(pr); } catch (e) {}
+            pr += Math.max(2, Math.round(baseRadius * 0.25));
+            try { (pulse as any).setRadius(pr); } catch (e) {}
           }, 120);
 
           setTimeout(() => {
