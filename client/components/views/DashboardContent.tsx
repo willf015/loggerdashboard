@@ -598,7 +598,7 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
                 <div className="flex items-center space-x-2">
                   <Radar className="w-4 h-4 text-purple-600 dark:text-purple-400" />
                   <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                    Sensor
+                    Rx-LIVE
                   </span>
                 </div>
                 <span className="text-xs font-mono text-slate-700 dark:text-slate-300">

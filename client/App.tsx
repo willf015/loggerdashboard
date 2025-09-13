@@ -11,6 +11,7 @@ import { AuthProvider } from "@/contexts/AuthContext";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import Index from "./pages/Index";
 import UnitDetail from "./pages/UnitDetail";
+import MapView from "./pages/MapView";
 import SystemConfig from "./pages/SystemConfig";
 import Settings from "./pages/Settings";
 import AllLogs from "./pages/AllLogs";
@@ -31,6 +32,7 @@ const App = () => (
               <Routes>
                 <Route path="/" element={<Index />} />
                 <Route path="/unit/:unitId" element={<UnitDetail />} />
+                <Route path="/map-view" element={<MapView />} />
                 <Route path="/system-config" element={<SystemConfig />} />
                 <Route path="/settings" element={<Settings />} />
                 <Route path="/all-logs" element={<AllLogs />} />

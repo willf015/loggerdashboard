@@ -15,6 +15,7 @@ import { UnitSystemSettings, UnitIPConfig } from '@/components/unit/UnitSystemSe
 import { DashboardConfig, DEFAULT_DASHBOARD_CONFIG, calculateBatteryPercentage } from '@/types/dashboard-config';
 import { LogEntry as ImportedLogEntry, SearchQuery } from '@/lib/log-search';
 import { authenticatedGet, handleApiResponse } from '@/lib/api';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 
 // GPS Override interface (local to this file for timezone purposes)
 interface UnitGPSOverride {
@@ -353,6 +354,10 @@ export default function UnitDetail() {
 
   // Expandable rows for detailed view
   const [expandedRows, setExpandedRows] = useState<Set<number>>(new Set());
+
+  // Dialog state for viewing full sensor (RxLive) messages
+  const [sensorDialogOpen, setSensorDialogOpen] = useState(false);
+  const [sensorDialogData, setSensorDialogData] = useState<any | null>(null);
 
   if (!unitId) {
     return (
@@ -1313,6 +1318,14 @@ export default function UnitDetail() {
                                     <td className="px-4 py-3 text-right text-orange-600 dark:text-orange-400 font-mono">
                                       {reading.lineVoltage.toFixed(2)}V
                                     </td>
+                                    <td className="px-4 py-3 text-right">
+                                      <button
+                                        onClick={() => { setSensorDialogData(reading.raw); setSensorDialogOpen(true); }}
+                                        className="text-xs text-slate-600 dark:text-slate-300 hover:underline"
+                                      >
+                                        Full View
+                                      </button>
+                                    </td>
                                   </tr>
                                 ))}
                               </tbody>
@@ -1337,6 +1350,18 @@ export default function UnitDetail() {
                           </pre>
                         </div>
                       )}
+
+                      {/* Dialog for Full Sensor Message View */}
+                      <Dialog open={sensorDialogOpen} onOpenChange={(v) => setSensorDialogOpen(v)}>
+                        <DialogContent>
+                          <DialogTitle>Full Rx-LIVE Message</DialogTitle>
+                          <div className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+                            <pre className="whitespace-pre-wrap font-mono text-xs bg-slate-50 dark:bg-slate-800 p-3 rounded border overflow-x-auto">
+                              {sensorDialogData ? JSON.stringify(sensorDialogData, null, 2) : 'No data'}
+                            </pre>
+                          </div>
+                        </DialogContent>
+                      </Dialog>
                     </CardContent>
                   </Card>
                 </TabsContent>

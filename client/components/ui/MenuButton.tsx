@@ -21,7 +21,7 @@ export function MenuButton({ label, icon, active = false, onClick }: MenuButtonP
         <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap overflow-hidden">{label}</span>
       </div>
 
-      <div className="absolute left-full top-0 ml-2 px-2 py-1 bg-gray-800 dark:bg-gray-900 text-white text-xs rounded opacity-0 group-hover/item:opacity-0 group/item:hover:opacity-100 group-hover:opacity-0 pointer-events-none z-50 transition-opacity whitespace-nowrap">
+      <div className="absolute left-full top-0 ml-2 px-2 py-1 bg-gray-800 dark:bg-gray-900 text-white text-xs rounded opacity-0 group-hover/item:opacity-0 group/item:hover:opacity-100 group-hover:opacity-0 pointer-events-none z-70 transition-opacity whitespace-nowrap">
         {label}
       </div>
     </button>

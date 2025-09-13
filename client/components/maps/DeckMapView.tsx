@@ -15,7 +15,7 @@ interface UnitGPSData {
     isOverride?: boolean;
   };
   track: Array<{ latitude: number; longitude: number; time: string; timestamp: number }>;
-  unitType: 'buoy' | 'shore-station';
+  unitType: 'drifter' | 'buoy' | 'shore-station';
 }
 
 // Fix for default markers in react-leaflet

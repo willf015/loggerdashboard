@@ -2,11 +2,12 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import ErrorBoundary from '@/components/ui/ErrorBoundary';
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 // Deck/3D view removed — provide a harmless stub so existing conditional branches remain valid
 const DeckMapViewLoader = (_props: any) => null;
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap, Tooltip } from 'react-leaflet';
 
 // Small helper component to mark when the map instance is ready
 function MapReady({ mapRef, pendingReplayRef }: any) {
@@ -42,6 +43,7 @@ import 'leaflet/dist/leaflet.css';
 import { useAuth } from '@/hooks/useAuth';
 import { authenticatedGet } from '@/lib/api';
 import type { UnitGPSOverride } from '@/components/unit/UnitSystemSettings';
+import { calculateBatteryPercentage, DEFAULT_DASHBOARD_CONFIG } from '@/types/dashboard-config';
 
 // Fix for default markers in react-leaflet
 delete (L.Icon.Default.prototype as any)._getIconUrl;
@@ -89,7 +91,7 @@ interface UnitGPSData {
     time: string;
     timestamp: number;
   }>;
-  unitType: 'buoy' | 'shore-station';
+  unitType: 'drifter' | 'buoy' | 'shore-station';
   hasOverride?: boolean;
 }
 
@@ -118,7 +120,10 @@ const RECENT_LINK_WINDOW_MS = 3 * 60 * 60 * 1000; // 3 hours
 // Helper to detect invalid (0,0) GPS coordinates
 const isZeroCoord = (lat: number, lon: number) => Math.abs(Number(lat)) < 1e-9 && Math.abs(Number(lon)) < 1e-9;
 
-export default function MapViewContent() {
+import { Link } from 'react-router-dom';
+import { ArrowLeft } from 'lucide-react';
+
+export default function MapViewContent({ showBack = false }: { showBack?: boolean }) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [logs, setLogs] = useState<LogEntry[]>([]);
@@ -130,6 +135,15 @@ export default function MapViewContent() {
   const [servers, setServers] = useState<ServerNode[]>([]);
   const [links, setLinks] = useState<UnitToServerLink[]>([]);
   const [showTracks, setShowTracks] = useState(true);
+
+  // Sensor display controls
+  const [showSensors, setShowSensors] = useState<boolean>(false);
+  const [showBattery, setShowBattery] = useState<boolean>(false);
+  const [sensorMinDetections, setSensorMinDetections] = useState<number>(1);
+  const [sensorUnitFilter, setSensorUnitFilter] = useState<string>(''); // comma-separated list of unit IDs
+  const [sensorsByUnit, setSensorsByUnit] = useState<Record<string, { detectionCount:number; pingCount:number; lineVoltage:number; raw:any }>>({});
+  const [unitSearch, setUnitSearch] = useState<string>('');
+
   // 3D view removed — keep viewMode constant for legacy checks
   const viewMode: 'leaflet' = 'leaflet';
   const mapRef = useRef<L.Map | null>(null);
@@ -143,6 +157,10 @@ export default function MapViewContent() {
   const unitsRef = useRef<UnitGPSData[] | null>(null);
   const serversRef = useRef<ServerNode[] | null>(null);
   const linksRef = useRef<UnitToServerLink[] | null>(null);
+
+  // Refs to dedupe/coordinate trail animations to avoid stacking
+  const trailsRef = useRef<Map<string, { layer: L.Polyline, fadeStart: number, fadeDuration: number, raf?: number }>>(new Map());
+  const sensorsByUnitRef = useRef<Record<string, { detectionCount:number; pingCount:number; lineVoltage:number; raw:any }>>({});
 
   // Refs for cleanup and error handling
   const mountedRef = useRef(true);
@@ -164,24 +182,28 @@ export default function MapViewContent() {
   }, []);
 
   // Helper functions
-  const getUnitType = (unitId: string): 'buoy' | 'shore-station' => {
-    return unitId.startsWith('2-') ? 'buoy' : 'shore-station';
+  const getUnitType = (unitId: string): 'drifter' | 'buoy' | 'shore-station' => {
+    if (!unitId || typeof unitId !== 'string') return 'shore-station';
+    if (unitId.startsWith('1-')) return 'drifter';
+    if (unitId.startsWith('2-')) return 'buoy';
+    if (unitId.startsWith('3-')) return 'shore-station';
+    return 'shore-station';
   };
 
   const getUnitDisplayName = (unitId: string): string => {
     const type = getUnitType(unitId);
-    return type === 'buoy' ? `Buoy ${unitId}` : `Shore Station ${unitId}`;
+    return type === 'buoy' ? `Buoy ${unitId}` : (type === 'drifter' ? `Drifter ${unitId}` : `Shore Station ${unitId}`);
   };
 
   // Create custom markers for different unit types
-  const createUnitIcon = (unitType: 'buoy' | 'shore-station', isRecent: boolean = true, isOverride: boolean = false) => {
-    const color = unitType === 'buoy' ? '#3b82f6' : '#8b5cf6'; // blue for buoys, purple for shore
+  const createUnitIcon = (unitType: 'drifter' | 'buoy' | 'shore-station', isRecent: boolean = true, isOverride: boolean = false) => {
+    const color = unitType === 'buoy' ? '#3b82f6' : (unitType === 'drifter' ? '#16a34a' : '#8b5cf6'); // blue buoys, green drifters, purple shore
     const opacity = 1.0;
 
     // Different styling for override positions
     const borderColor = isOverride ? '#f59e0b' : 'white'; // orange border for overrides
     const borderWidth = isOverride ? '4px' : '3px';
-    const letter = unitType === 'buoy' ? 'B' : 'S';
+    const letter = unitType === 'buoy' ? 'B' : (unitType === 'drifter' ? 'D' : 'S');
     const displayLetter = isOverride ? '!' : letter; // Show exclamation for overrides
 
     return L.divIcon({
@@ -262,7 +284,7 @@ export default function MapViewContent() {
         satellites?: number;
         accuracy?: number;
       }>;
-      unitType: 'buoy' | 'shore-station';
+      unitType: 'drifter' | 'buoy' | 'shore-station';
       hasOverride?: boolean;
       overridePosition?: {
         latitude: number;
@@ -367,7 +389,7 @@ export default function MapViewContent() {
     }
     });
 
-    console.log(`📍 Total units with GPS data: ${result.length}`, result.map(u => `${u.unitId}${u.hasOverride ? '🔧' : ''}`));
+    console.log(`�� Total units with GPS data: ${result.length}`, result.map(u => `${u.unitId}${u.hasOverride ? '🔧' : ''}`));
     return result;
   }, []);
 
@@ -454,8 +476,19 @@ export default function MapViewContent() {
       try {
         response = await authenticatedGet("/api/external-logs", { signal: controller.signal, cache: 'no-cache' });
       } catch (fetchErr) {
-        // Normalize network errors for consistent downstream handling
-        throw fetchErr instanceof Error ? fetchErr : new Error(String(fetchErr));
+        // Normalize network errors for consistent downstream handling and continue with empty data
+        const msg = fetchErr instanceof Error ? fetchErr.message : String(fetchErr);
+        console.warn('MapView: Network fetch failed:', msg, fetchErr);
+        if (!silent) setError("Unable to connect to GPS data service. " + msg);
+        // create a dummy empty response to allow downstream handling
+        response = {
+          ok: false,
+          status: 0,
+          statusText: msg,
+          headers: new Headers({ 'Content-Type': 'application/json', 'X-Network-Error': 'true' }),
+          async json() { return []; },
+          async text() { return JSON.stringify({ error: msg }); }
+        } as unknown as Response;
       }
 
       // Clear timeout on successful response
@@ -465,6 +498,30 @@ export default function MapViewContent() {
       }
 
       if (!response.ok) {
+        if (response.status === 0) {
+          // Network/fetch failure — log and continue with empty dataset rather than throwing
+          console.warn('MapView: Network error while fetching logs, continuing with empty data');
+          const data: any[] = [];
+          console.log("Map View: Received 0 log entries (network error)");
+
+          // Only update state if component is still mounted
+          if (!mountedRef.current) return;
+
+          // ensure logs state is empty
+          setLogs(data);
+          logsRef.current = data;
+
+          // process with empty data
+          const gpsData = processGPSData(data);
+          setUnitsGPSData(gpsData);
+          unitsRef.current = gpsData;
+
+          // and return early from this fetch
+          if (controllerRef.current === controller) controllerRef.current = null;
+          if (!silent) setLoading(false);
+          return;
+        }
+
         if (response.status === 502) {
           throw new Error("GPS data service is currently unavailable. The external log server may be offline.");
         } else if (response.status === 503) {
@@ -514,6 +571,66 @@ export default function MapViewContent() {
 
       // Process server nodes and unit-to-server links
       const { servers: newServers, links: newLinks } = processServersAndLinks(allLogs);
+
+      // Process latest sensor/voltage messages per unit (RxLiveStatusMessage, VoltageMessage, or any message carrying voltage/battery_percent/battery)
+      const sensorMap: Record<string, { detectionCount:number; pingCount:number; lineVoltage:number; raw:any }> = {};
+      try {
+        const sensorMsgs = allLogs.filter(l => l.msg && l.origin?.id && (
+          l.msg.type_ === 'RxLiveStatusMessage' ||
+          l.msg.type_ === 'VoltageMessage' ||
+          l.msg.line_voltage != null ||
+          l.msg.battery_percent != null ||
+          l.msg.battery != null
+        ));
+        sensorMsgs.sort((a,b) => (new Date(b.server_received_at || b.time).getTime()) - (new Date(a.server_received_at || a.time).getTime()));
+
+        sensorMsgs.forEach(m => {
+          const id = m.origin!.id;
+          const detectionCount = parseInt(m.msg?.detection_count || '0') || 0;
+          const pingCount = parseInt(m.msg?.ping_count || '0') || 0;
+
+          // Determine voltage: prefer explicit battery field, then line_voltage
+          const explicitBattery = m.msg?.battery != null ? Number(m.msg.battery) : null;
+          const lineVoltage = m.msg?.line_voltage != null ? Number(m.msg.line_voltage) : null;
+          const bp = m.msg?.battery_percent != null ? Number(m.msg.battery_percent) : null;
+
+          const computedLineVoltage = explicitBattery != null && !Number.isNaN(explicitBattery) ? explicitBattery : (lineVoltage != null && !Number.isNaN(lineVoltage) ? lineVoltage : (bp != null && !Number.isNaN(bp) ? (bp/100)*DEFAULT_DASHBOARD_CONFIG.batteryConfig.voltageRanges.full.max : 0));
+
+          if (!sensorMap[id]) {
+            sensorMap[id] = {
+              detectionCount,
+              pingCount,
+              lineVoltage: computedLineVoltage || 0,
+              raw: m.msg
+            };
+          } else {
+            // merge: prefer existing detectionCount if present (RxLive preferred), but update voltage/raw when available
+            if ((sensorMap[id].lineVoltage === 0 || sensorMap[id].raw == null) && computedLineVoltage) {
+              sensorMap[id].lineVoltage = computedLineVoltage;
+              sensorMap[id].raw = sensorMap[id].raw || m.msg;
+            }
+            // if the existing entry doesn't have detectionCount (0) but this message does, update
+            if ((sensorMap[id].detectionCount || 0) === 0 && detectionCount > 0) {
+              sensorMap[id].detectionCount = detectionCount;
+            }
+            if ((sensorMap[id].pingCount || 0) === 0 && pingCount > 0) {
+              sensorMap[id].pingCount = pingCount;
+            }
+          }
+        });
+      } catch (e) { /* ignore parsing errors */ }
+
+      // update sensors state only when changed
+      try {
+        const prev = sensorsByUnitRef.current || {};
+        if (JSON.stringify(Object.keys(prev)) !== JSON.stringify(Object.keys(sensorMap)) || JSON.stringify(prev).slice(0,200) !== JSON.stringify(sensorMap).slice(0,200)) {
+          setSensorsByUnit(sensorMap);
+          sensorsByUnitRef.current = sensorMap;
+        }
+      } catch (e) {
+        setSensorsByUnit(sensorMap);
+        sensorsByUnitRef.current = sensorMap;
+      }
 
       // update servers only when changed
       const serversChanged = (() => {
@@ -784,8 +901,7 @@ export default function MapViewContent() {
         s.id = 'map-hop-highlight-style';
         s.innerHTML = `
         .recent-hop-highlight { box-shadow: 0 0 12px 8px rgba(251,146,60,0.85) !important; transform: scale(1.2); transition: box-shadow 0.25s ease, transform 0.25s ease; }
-        .fading-hop-line { stroke-linecap: round; transition: stroke-opacity 0.5s linear; filter: drop-shadow(0 0 8px rgba(251,146,60,0.85)); }
-        .fading-hop-glow { filter: drop-shadow(0 0 12px rgba(251,146,60,0.95)); }
+        .fading-hop-line { stroke-linecap: round; transition: stroke-opacity 0.5s linear; }
         `;
         document.head.appendChild(s);
       }
@@ -883,6 +999,9 @@ export default function MapViewContent() {
     const map = mapRef.current;
     if (!map) return;
 
+    // helper to create a stable key for this link (rounded coords)
+    const key = `${start[0].toFixed(5)}|${start[1].toFixed(5)}|${end[0].toFixed(5)}|${end[1].toFixed(5)}`;
+
     // Ensure an animation pane exists above overlays for visibility
     try {
       if (!map.getPane('animationPane')) {
@@ -907,14 +1026,43 @@ export default function MapViewContent() {
       pane: 'animationPane'
     }).addTo(map);
 
-    // drawing polyline that will be updated during the hop and then fade over time
-    const drawLine = L.polyline([start, start], {
-      color: '#fb923c',
-      weight: 3,
-      opacity: 1,
-      pane: 'animationPane',
-      className: 'fading-hop-line fading-hop-glow'
-    }).addTo(map);
+    // either reuse an existing trail or create a new one
+    let drawLineMeta = trailsRef.current.get(key);
+    if (!drawLineMeta) {
+      const layer = L.polyline([start, start], {
+        color: '#fb923c',
+        weight: 3,
+        opacity: 1,
+        pane: 'animationPane',
+        className: 'fading-hop-line'
+      }).addTo(map);
+      drawLineMeta = { layer, fadeStart: performance.now(), fadeDuration: 5 * 60 * 1000 };
+      trailsRef.current.set(key, drawLineMeta);
+
+      // start fade loop for this trail
+      const fadeLoop = () => {
+        try {
+          const meta = trailsRef.current.get(key);
+          if (!meta) return;
+          const elapsed = performance.now() - meta.fadeStart;
+          const ratio = Math.min(1, elapsed / meta.fadeDuration);
+          const opacity = Math.max(0, 1 - ratio);
+          try { meta.layer.setStyle({ opacity }); } catch (e) {}
+          if (ratio < 1) {
+            meta.raf = requestAnimationFrame(fadeLoop);
+          } else {
+            try { map.removeLayer(meta.layer); } catch (e) {}
+            trailsRef.current.delete(key);
+          }
+        } catch (e) {}
+      };
+      drawLineMeta.raf = requestAnimationFrame(fadeLoop);
+    } else {
+      // reset existing trail opacity and fadeStart
+      try { drawLineMeta.layer.setStyle({ opacity: 1 }); } catch (e) {}
+      drawLineMeta.fadeStart = performance.now();
+      drawLineMeta.layer.setLatLngs([start, start]);
+    }
 
     const startLat = start[0];
     const startLng = start[1];
@@ -932,39 +1080,16 @@ export default function MapViewContent() {
       try {
         marker.setLatLng([curLat, curLng]);
         // update drawn line to current marker position so it appears the ball is drawing a solid line
-        drawLine.setLatLngs([start, [curLat, curLng]]);
+        drawLineMeta!.layer.setLatLngs([start, [curLat, curLng]]);
       } catch (e) {}
 
       if (t < 1) {
         requestAnimationFrame(step);
       } else {
         // finalize the drawn line to the true end position
-        try { drawLine.setLatLngs([start, end]); } catch (e) {}
+        try { drawLineMeta!.layer.setLatLngs([start, end]); } catch (e) {}
 
-        // start fading the line over 15 minutes (900000ms)
-        const fadeDuration = 15 * 60 * 1000; // 15 minutes
-        const fadeStart = performance.now();
-        const fadeTick = () => {
-          const elapsed = performance.now() - fadeStart;
-          const ratio = Math.min(1, elapsed / fadeDuration);
-          const opacity = Math.max(0, 1 - ratio);
-          try { drawLine.setStyle({ opacity }); } catch (e) {}
-          if (ratio < 1) {
-            requestAnimationFrame(fadeTick);
-          } else {
-            try { map.removeLayer(drawLine); } catch (e) {}
-          }
-        };
-
-        // remove the stronger glow after a short time so only a subtle fade remains
-        setTimeout(() => {
-          try {
-            const p = (drawLine as any)._path;
-            if (p && p.classList) p.classList.remove('fading-hop-glow');
-          } catch (e) {}
-        }, 4000);
-
-        requestAnimationFrame(fadeTick);
+        // No additional glow overlay — keep only the main fading trail to avoid stacking visual effects
 
         // arrival pulse (larger visible ring)
         try {
@@ -1056,9 +1181,20 @@ export default function MapViewContent() {
     <div className="space-y-6">
       {/* Header */}
       <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">GPS Map View</h1>
-          <p className="text-slate-600 dark:text-slate-400 mt-1">Real-time GPS tracking of all units</p>
+        <div className="flex items-center space-x-3">
+          {showBack && (
+            <Link to="/">
+              <Button variant="outline" size="sm" className="flex items-center space-x-2">
+                <ArrowLeft className="w-4 h-4" />
+                <span>Back</span>
+              </Button>
+            </Link>
+          )}
+
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">GPS Map View</h1>
+            <p className="text-slate-600 dark:text-slate-400 mt-1">Real-time GPS tracking of all units</p>
+          </div>
         </div>
         
         <div className="flex items-center space-x-2">
@@ -1141,11 +1277,6 @@ export default function MapViewContent() {
                 <div className="w-3 h-3 rounded-full bg-purple-500 border border-white"></div>
                 <span>Shore Stations</span>
               </div>
-              <div className="ml-4 flex items-center space-x-2">
-                <Button size="sm" variant="outline" onClick={() => setShowTracks(s => !s)}>
-                  {showTracks ? 'Hide Tracks' : 'Show Tracks'}
-                </Button>
-              </div>
             </div>
           </CardTitle>
           <CardDescription>
@@ -1153,12 +1284,136 @@ export default function MapViewContent() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="h-[600px] w-full rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700">
+          <div className="h-[600px] w-full rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 relative flex">
+
+            {/* Left interactive panel (over map) */}
+            <Card className="w-72 flex-shrink-0 rounded-lg shadow-lg border border-slate-200 dark:border-slate-700 overflow-auto">
+              <CardHeader className="p-3">
+                <div className="flex items-center justify-between">
+                  <div className="text-sm font-semibold">Sensor Parameters</div>
+                  <div className="text-xs text-slate-500">Demo</div>
+                </div>
+              </CardHeader>
+              <CardContent className="p-3 space-y-3">
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    variant={showSensors ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setShowSensors(s => !s)}
+                    className="w-full"
+                  >
+                    Rx-LIVE
+                  </Button>
+                  <Button
+                    variant={showBattery ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setShowBattery(s => !s)}
+                    className="w-full"
+                  >
+                    Battery (%)
+                  </Button>
+                  <Button size="sm" variant="outline" disabled className="w-full">Wind Speed</Button>
+                  <Button size="sm" variant="outline" disabled className="w-full">Wave Height</Button>
+                </div>
+
+                {showBattery && (() => {
+                  const batteryUnits = Object.entries(sensorsByUnit || {}).map(([id, s]) => {
+                    const bp = s?.raw?.battery_percent != null ? Number(s.raw.battery_percent) : null;
+                    const lv = s?.raw?.battery != null ? Number(s.raw.battery) : (s?.raw?.line_voltage != null ? Number(s.raw.line_voltage) : (s?.lineVoltage != null ? Number(s.lineVoltage) : null));
+                    let pct: number | null = null;
+                    if (bp != null && !Number.isNaN(bp)) pct = Math.round(bp);
+                    else if (lv != null && !Number.isNaN(lv)) {
+                      const calc = calculateBatteryPercentage(lv, DEFAULT_DASHBOARD_CONFIG.batteryConfig);
+                      pct = calc != null ? Math.round(calc) : null;
+                    }
+                    return { id, bp, lv, pct };
+                  }).filter(u => u.pct != null);
+
+                  // Additional diagnostics from raw logs
+                  const logsData: any[] = (logsRef && logsRef.current) ? logsRef.current : [];
+                  const voltageMsgUnits = new Set<string>();
+                  const rxLiveUnits = new Set<string>();
+                  try {
+                    logsData.forEach(l => {
+                      if (!l || !l.msg || !l.origin?.id) return;
+                      const id = l.origin.id;
+                      if (l.msg.type_ === 'VoltageMessage' && l.msg.battery != null) voltageMsgUnits.add(id);
+                      if (l.msg.line_voltage != null || l.msg.battery_percent != null || l.msg.battery != null) voltageMsgUnits.add(id);
+                      if (l.msg.type_ === 'RxLiveStatusMessage') rxLiveUnits.add(id);
+                    });
+                  } catch (e) { /* ignore */ }
+
+                  return (
+                    <div className="text-sm">
+                      <div className="font-medium">Units with battery data: {batteryUnits.length}</div>
+                      <div className="max-h-24 overflow-auto mt-1 text-xs text-slate-700 dark:text-slate-300">
+                        {batteryUnits.length === 0 && <div className="text-xs text-slate-500">No battery data found in recent logs.</div>}
+                        {batteryUnits.slice(0,20).map(u => (
+                          <div key={u.id} className="py-0.5">{u.id}: {u.bp != null ? `${Math.round(u.bp)}%` : `${u.lv?.toFixed(2)}V (${u.pct}%)`}</div>
+                        ))}
+                      </div>
+
+                      <div className="mt-2 text-xs text-slate-500">
+                        <div>Voltage messages seen in logs: {Array.from(voltageMsgUnits).join(', ') || 'None'}</div>
+                        <div>Rx-LIVE messages seen in logs: {Array.from(rxLiveUnits).join(', ') || 'None'}</div>
+                      </div>
+
+                    </div>
+                  );
+                })()}
+
+                <div>
+                  <Input placeholder="Search units" value={unitSearch} onChange={(e)=> setUnitSearch(e.target.value)} />
+                </div>
+
+                <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
+                  <div>Total <div className="font-medium">{unitsGPSData.length}</div></div>
+                  <div>Online <div className="font-medium">{unitsGPSData.filter(u=> isRecentPosition(u.latestPosition.time)).length}</div></div>
+                  <div>Offline <div className="font-medium">{Math.max(0, unitsGPSData.length - unitsGPSData.filter(u=> isRecentPosition(u.latestPosition.time)).length)}</div></div>
+                </div>
+
+                <div className="max-h-36 overflow-auto -mx-2 px-2 space-y-1">
+                  {unitsGPSData.filter(u => {
+                    if (!unitSearch) return true;
+                    const s = unitSearch.toLowerCase();
+                    return u.unitId.toLowerCase().includes(s) || getUnitDisplayName(u.unitId).toLowerCase().includes(s);
+                  }).slice(0,12).map(u => (
+                    <div key={u.unitId} className="flex items-center justify-between p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer" onClick={() => { if (mapRef.current) mapRef.current.flyTo([u.latestPosition.latitude, u.latestPosition.longitude], 14, { duration: 0.6 }); }}>
+                      <div>
+                        <div className="text-sm font-medium">{u.unitId}</div>
+                        <div className="text-xs text-slate-500">{new Date(u.latestPosition.time).toLocaleTimeString()}</div>
+                      </div>
+                      <div className="text-xs text-slate-600">
+                        {sensorsByUnit[u.unitId]?.detectionCount ?? '-'}
+                        {showBattery && (() => {
+                          try {
+                            const s = sensorsByUnit[u.unitId];
+                            if (!s) return null;
+                            const bp = s.raw?.battery_percent != null ? Number(s.raw.battery_percent) : null;
+                            const voltage = s.raw?.battery != null ? Number(s.raw.battery) : (s.raw?.line_voltage != null ? Number(s.raw.line_voltage) : (s.lineVoltage != null ? Number(s.lineVoltage) : null));
+                            let pct: number | null = null;
+                            if (bp != null && !Number.isNaN(bp)) pct = bp;
+                            else if (voltage != null && !Number.isNaN(voltage)) {
+                              const calc = calculateBatteryPercentage(voltage, DEFAULT_DASHBOARD_CONFIG.batteryConfig);
+                              pct = calc != null ? Math.round(calc) : null;
+                            }
+                            if (pct != null) return <span className="ml-2 text-xs text-slate-400">({pct}%)</span>;
+                          } catch (e) { /* ignore */ }
+                          return null;
+                        })()}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+
             {unitsGPSData.length > 0 ? (
               (viewMode === 'leaflet') ? (
                 <MapContainer
                   center={CHARLESTON_CENTER}
                   zoom={11}
+                  className="flex-1 min-w-0"
                   style={{ height: '100%', width: '100%' }}
                   whenCreated={(m) => {
                   console.log('MapView: whenCreated map, setting mapRef and running queued replays', (pendingReplayRef.current||[]).length);
@@ -1251,7 +1506,7 @@ export default function MapViewContent() {
                         {showTracks && unit.track.length > 1 && (
                           <Polyline
                             positions={unit.track.map(pos => [pos.latitude, pos.longitude] as [number, number])}
-                            color={unit.unitType === 'buoy' ? '#3b82f6' : '#8b5cf6'}
+                            color={unit.unitType === 'buoy' ? '#3b82f6' : (unit.unitType === 'drifter' ? '#16a34a' : '#8b5cf6')}
                             weight={2}
                             opacity={0.6}
                             pane={'messagePane'}
@@ -1265,6 +1520,48 @@ export default function MapViewContent() {
                         title={unit.unitId}
                         pane={'systemsPane'}
                       >
+                          {/* Sensor tooltip (optional) */}
+                          {(showSensors || showBattery) && (() => {
+                            const sensor = sensorsByUnit[unit.unitId];
+                            const unitFilterSet = new Set(sensorUnitFilter.split(',').map(s=>s.trim()).filter(Boolean));
+                            if (!sensor) return null;
+                            if (sensorUnitFilter && unitFilterSet.size > 0 && !unitFilterSet.has(unit.unitId)) return null;
+                            if (showSensors && sensor.detectionCount < sensorMinDetections) return null;
+
+                            let batteryPct: number | null = null;
+                            try {
+                              const bp = sensor.raw?.battery_percent;
+                              if (bp != null && !Number.isNaN(Number(bp))) {
+                                batteryPct = Number(bp);
+                              } else {
+                                const batteryVoltage = sensor.raw?.battery != null ? Number(sensor.raw.battery) : (sensor.raw?.line_voltage != null ? Number(sensor.raw.line_voltage) : (sensor.lineVoltage != null ? Number(sensor.lineVoltage) : null));
+                                if (batteryVoltage != null && !Number.isNaN(batteryVoltage)) {
+                                  const calc = calculateBatteryPercentage(batteryVoltage, DEFAULT_DASHBOARD_CONFIG.batteryConfig);
+                                  batteryPct = calc != null ? Math.round(calc) : null;
+                                }
+                              }
+                            } catch (e) {
+                              batteryPct = null;
+                            }
+
+                            return (
+                              <Tooltip direction="right" offset={[12,0]} permanent>
+                                <div className="text-sm space-y-1">
+                                  {showSensors && (
+                                    <div>
+                                      <div className="font-medium">Rx-LIVE</div>
+                                      <div>Detections: {sensor.detectionCount}</div>
+                                      <div>Pings: {sensor.pingCount}</div>
+                                      <div className="text-xs text-muted-foreground">Volt: {sensor.lineVoltage.toFixed(2)}V</div>
+                                    </div>
+                                  )}
+                                  {showBattery && batteryPct != null && (
+                                    <div className="font-medium">Battery: {batteryPct}%</div>
+                                  )}
+                                </div>
+                              </Tooltip>
+                            );
+                          })()}
                           <Popup>
                             <div className="space-y-3">
                               <div className="font-semibold text-lg">

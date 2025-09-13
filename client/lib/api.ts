@@ -46,8 +46,10 @@ export const authenticatedFetch = async (
 
   try {
     const response = await fetch(url, {
+      // ensure headers and signal are preserved
       ...options,
       headers,
+      credentials: 'same-origin',
     });
 
     // If OAuth token is expired (401), log warning
@@ -57,9 +59,33 @@ export const authenticatedFetch = async (
 
     return response;
   } catch (err) {
-    // Normalize network/fetch errors to a readable Error and return a Response-like failure
-    const message = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
-    console.error('authenticatedFetch network error:', message, err);
+    // Normalize network/fetch errors to a readable Error and attempt a fallback for relative URLs
+    let message = '';
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      message = 'Request timeout';
+    } else if (err instanceof Error) {
+      message = `${err.name}: ${err.message}`;
+    } else {
+      message = String(err);
+    }
+
+    console.error('authenticatedFetch network error for', url, message, err);
+
+    // If this looks like a relative path, attempt a fallback using window.location.origin
+    if (typeof window !== 'undefined' && typeof url === 'string' && url.startsWith('/')) {
+      try {
+        const absolute = window.location.origin + url;
+        console.warn('authenticatedFetch: retrying with absolute URL', absolute);
+        const response2 = await fetch(absolute, {
+          ...options,
+          headers,
+          credentials: 'same-origin',
+        });
+        if (response2) return response2;
+      } catch (err2) {
+        console.error('authenticatedFetch fallback failed for', url, err2);
+      }
+    }
 
     // Return a Response-like object indicating network failure (ok: false, status 0)
     return {

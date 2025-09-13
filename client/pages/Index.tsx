@@ -6,7 +6,6 @@ import MenuButton from '@/components/ui/MenuButton';
 import { useDarkModeContext } from '@/contexts/DarkModeContext';
 import { UserMenu } from '@/components/auth/UserMenu';
 import { authenticatedGet } from '@/lib/api';
-import MapViewContent from '@/components/views/MapViewContent';
 import SystemConfigContent from '@/components/views/SystemConfigContent';
 import DashboardContent from '@/components/views/DashboardContent';
 import UserManagementContent from '@/components/views/UserManagementContent';
@@ -577,9 +576,9 @@ export default function Index() {
 
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/30 to-purple-50/30 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900 flex">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/30 to-purple-50/30 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900 flex group">
       {/* Left Sidebar */}
-      <div className="w-16 bg-white/90 dark:bg-slate-900/90 backdrop-blur-sm border-r border-slate-200/60 dark:border-slate-700/60 flex flex-col hover:w-64 transition-all duration-300 group">
+      <aside className={`fixed left-0 top-0 h-full z-60 bg-white/90 dark:bg-slate-900/90 backdrop-blur-sm border-r border-slate-200/60 dark:border-slate-700/60 flex flex-col transition-all duration-300 ${activeView === 'map' ? 'w-80' : 'w-16 group-hover:w-64'}`} aria-label="Primary navigation">
         {/* Sidebar Header */}
         <div className="p-4 border-b border-slate-200/60 dark:border-slate-700/60">
           <div className="flex items-center space-x-3">
@@ -598,7 +597,7 @@ export default function Index() {
           <div className="space-y-2">
             <MenuButton label="Dashboard" icon={<Database className="w-5 h-5 flex-shrink-0" />} active={activeView === 'dashboard'} onClick={() => setActiveView('dashboard')} />
 
-            <MenuButton label="Map View" icon={<MapIcon className="w-5 h-5 flex-shrink-0" />} active={activeView === 'map'} onClick={() => setActiveView('map')} />
+            <MenuButton label="Map View" icon={<MapIcon className="w-5 h-5 flex-shrink-0" />} onClick={() => navigate('/map-view')} />
             {isAdmin && (
               <MenuButton label="User Management" icon={<Grid3X3 className="w-5 h-5 flex-shrink-0" />} active={activeView === 'users'} onClick={() => setActiveView('users')} />
             )}
@@ -633,10 +632,10 @@ export default function Index() {
             </div>
           </div>
         </div>
-      </div>
+      </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col">
+      <div className={`flex-1 flex flex-col transition-all duration-300 ${activeView === 'map' ? 'ml-80' : 'ml-16 group-hover:ml-64'}`}>
         {/* Top Header */}
         <div className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm border-b border-slate-200/60 dark:border-slate-700/60 px-6 py-4">
           <div className="flex items-center justify-end space-x-4">
@@ -717,10 +716,7 @@ export default function Index() {
             />
           )}
 
-          {/* Map View */}
-          {activeView === 'map' && (
-            <MapViewContent />
-          )}
+          {/* Map View is now a separate route. Use the sidebar navigation to go to the dedicated Map View page. */}
 
           {/* User Management View */}
           {activeView === 'users' && (
