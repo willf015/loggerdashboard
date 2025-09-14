@@ -321,7 +321,15 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
             {/* Unit ID and Icon */}
             <div className="flex items-center justify-between mb-1">
               <div className="flex items-center space-x-1">
-                {customIcon ? (
+                {group.id === 'buoys' ? (
+                  <div className="w-4 h-4 rounded-sm overflow-hidden flex-shrink-0">
+                    <img
+                      src="https://cdn.builder.io/api/v1/image/assets%2Fbe3fca700613434a8d4f3b2920dcd7a4%2Fcdaeb2cea0e04b2d934b51e9e7338e2d?format=webp&width=800"
+                      alt={`${unit.id} buoy`}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                ) : customIcon ? (
                   <div className="w-4 h-4 rounded-sm overflow-hidden flex-shrink-0">
                     <img
                       src={customIcon}
@@ -479,7 +487,15 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center space-x-3">
               {/* Custom Icon or Default Group Icon */}
-              {customIcon ? (
+              {group.id === 'buoys' ? (
+                <div className="w-10 h-10 rounded-lg border-2 border-white/50 overflow-hidden flex items-center justify-center bg-white/10 backdrop-blur-sm shadow-sm">
+                  <img
+                    src="https://cdn.builder.io/api/v1/image/assets%2Fbe3fca700613434a8d4f3b2920dcd7a4%2Fcdaeb2cea0e04b2d934b51e9e7338e2d?format=webp&width=800"
+                    alt={`${unit.id} buoy`}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              ) : customIcon ? (
                 <div className="w-10 h-10 rounded-lg border-2 border-white/50 overflow-hidden flex items-center justify-center bg-white/10 backdrop-blur-sm shadow-sm">
                   <img
                     src={customIcon}
@@ -661,10 +677,18 @@ function UnitSection({ group, units, dashboardConfig, logs, isCompressedView, mo
       <div className={`px-4 md:px-6 ${isCompressedView ? 'py-2' : 'py-4'} border-b border-slate-200/60 dark:border-slate-700/60`}>
         <div className="flex items-center space-x-3">
           <div
-            className={`${isCompressedView ? 'w-6 h-6' : 'w-8 h-8'} rounded-lg flex items-center justify-center flex-shrink-0`}
+            className={`${isCompressedView ? 'w-6 h-6' : 'w-8 h-8'} rounded-lg flex items-center justify-center flex-shrink-0 overflow-hidden`}
             style={{ backgroundColor: group.icon.backgroundColor }}
           >
-            <span className={`text-white font-bold ${isCompressedView ? 'text-xs' : 'text-sm'}`}>{group.icon.letter}</span>
+            {group.id === 'buoys' ? (
+              <img
+                src="https://cdn.builder.io/api/v1/image/assets%2Fbe3fca700613434a8d4f3b2920dcd7a4%2Fcdaeb2cea0e04b2d934b51e9e7338e2d?format=webp&width=800"
+                alt="Buoy"
+                className={`${isCompressedView ? 'w-5 h-5' : 'w-7 h-7'} object-cover`}
+              />
+            ) : (
+              <span className={`text-white font-bold ${isCompressedView ? 'text-xs' : 'text-sm'}`}>{group.icon.letter}</span>
+            )}
           </div>
           <div>
             <h3 className={`${isCompressedView ? 'text-base' : 'text-lg'} font-medium text-slate-900 dark:text-slate-100`}>
@@ -739,6 +763,14 @@ export default function DashboardContent({
       config: groupConfig,
       units: unitsInGroup
     };
+  });
+
+  // Reorder groups to show Buoys first, then Shore Stations, then Drifters at the bottom
+  const preferredOrder: Record<string, number> = { 'buoys': 0, 'shore-stations': 1, 'drifters': 2 };
+  unitGroups.sort((a, b) => {
+    const aOrder = preferredOrder[a.config.id] ?? 99;
+    const bOrder = preferredOrder[b.config.id] ?? 99;
+    return aOrder - bOrder;
   });
 
   // Find ungrouped units (units that don't match any group pattern)

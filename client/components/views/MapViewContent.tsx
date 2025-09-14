@@ -195,6 +195,57 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
     return type === 'buoy' ? `Buoy ${unitId}` : (type === 'drifter' ? `Drifter ${unitId}` : `Shore Station ${unitId}`);
   };
 
+  // Small helper: produce a brief one-line summary for a unit's latest message (battery%, gps, sensor detections, or type)
+  const getBriefForUnit = (unitId: string): string => {
+    try {
+      const allLogs: LogEntry[] = (logsRef.current && logsRef.current.length > 0) ? logsRef.current : logs;
+      if (!allLogs || allLogs.length === 0) {
+        // Fallback to sensor summary
+        const s = sensorsByUnit[unitId];
+        if (s && s.detectionCount != null) return `det ${s.detectionCount}`;
+        return '-';
+      }
+
+      const unitLogs = allLogs.filter(l => l && l.origin && l.origin.id === unitId && l.msg);
+      if (unitLogs.length === 0) {
+        const s = sensorsByUnit[unitId];
+        if (s && s.detectionCount != null) return `det ${s.detectionCount}`;
+        return '-';
+      }
+
+      unitLogs.sort((a,b) => (new Date(b.server_received_at || b.time).getTime()) - (new Date(a.server_received_at || a.time).getTime()));
+      const latest = unitLogs[0];
+      const msg = latest.msg || {};
+
+      if (msg.type_ === 'VoltageMessage') {
+        if (msg.battery_percent != null) return `${Math.round(Number(msg.battery_percent))}%`;
+        if (msg.battery != null) return `${Number(msg.battery).toFixed(2)}V`;
+        if (msg.line_voltage != null) return `${Number(msg.line_voltage).toFixed(2)}V`;
+      }
+
+      if (msg.type_ === 'GpsMessage') {
+        const lat = msg.latitude != null ? Number(msg.latitude) : (latest.origin && (latest as any).latitude ? Number((latest as any).latitude) : null);
+        const lon = msg.longitude != null ? Number(msg.longitude) : (latest.origin && (latest as any).longitude ? Number((latest as any).longitude) : null);
+        if (lat != null && lon != null) return `${lat.toFixed(3)}, ${lon.toFixed(3)}`;
+        return 'GPS';
+      }
+
+      if (msg.type_ === 'RxLiveStatusMessage') {
+        if (msg.detection_count != null) return `det ${msg.detection_count}`;
+        if (msg.ping_count != null) return `pings ${msg.ping_count}`;
+      }
+
+      // Generic fallbacks
+      if (msg.battery_percent != null) return `${Math.round(Number(msg.battery_percent))}%`;
+      if (msg.detection_count != null) return `det ${msg.detection_count}`;
+      if (msg.latitude != null && msg.longitude != null) return `${Number(msg.latitude).toFixed(3)}, ${Number(msg.longitude).toFixed(3)}`;
+
+      return msg.type_ || '-';
+    } catch (e) {
+      return '-';
+    }
+  };
+
   // Create custom markers for different unit types
   const createUnitIcon = (unitType: 'drifter' | 'buoy' | 'shore-station', isRecent: boolean = true, isOverride: boolean = false) => {
     const color = unitType === 'buoy' ? '#3b82f6' : (unitType === 'drifter' ? '#16a34a' : '#8b5cf6'); // blue buoys, green drifters, purple shore
@@ -239,17 +290,18 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
   // Server marker icon
   const createServerIcon = (isRecent: boolean = true) => {
     const color = '#10b981';
-    const borderGlow = isRecent ? '0 0 0 6px rgba(16,185,129,0.22)' : '0 0 0 6px rgba(148,163,184,0.22)';
+    // Reduce ripple spread only (keep original opacity)
+    const borderGlow = isRecent ? '0 0 0 2px rgba(16,185,129,0.22)' : '0 0 0 2px rgba(148,163,184,0.22)';
     return L.divIcon({
       className: 'custom-marker',
       html: `
         <div style="
           background-color: ${color};
-          width: 22px;
-          height: 22px;
+          width: 20px;
+          height: 20px;
           border-radius: 4px;
-          border: 3px solid white;
-          box-shadow: 0 2px 4px rgba(0,0,0,0.3), ${borderGlow};
+          border: 2px solid white;
+          box-shadow: 0 1px 2px rgba(0,0,0,0.2), ${borderGlow};
           opacity: 1;
           position: relative;
         ">
@@ -264,9 +316,9 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
           ">SRV</div>
         </div>
       `,
-      iconSize: [22, 22],
-      iconAnchor: [11, 11],
-      popupAnchor: [0, -11]
+      iconSize: [18, 18],
+      iconAnchor: [9, 9],
+      popupAnchor: [0, -10]
     });
   };
 
@@ -1243,14 +1295,14 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
           <div className="h-[60vh] md:h-[600px] w-full rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 relative flex">
 
             {/* Left interactive panel (over map) */}
-            <Card className="hidden md:block w-72 flex-shrink-0 rounded-lg shadow-lg border border-slate-200 dark:border-slate-700 overflow-auto">
+            <Card className="hidden md:flex w-72 flex-shrink-0 flex-col h-full rounded-lg shadow-lg border border-slate-200 dark:border-slate-700">
               <CardHeader className="p-3">
                 <div className="flex items-center justify-between">
                   <div className="text-sm font-semibold">Sensor Parameters</div>
                   <div className="text-xs text-slate-500">Demo</div>
                 </div>
               </CardHeader>
-              <CardContent className="p-3 space-y-3">
+              <CardContent className="p-3 space-y-3 flex flex-col h-full">
                 <div className="grid grid-cols-2 gap-2">
                   <Button
                     variant={showSensors ? 'default' : 'outline'}
@@ -1328,7 +1380,7 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
                   <div>Offline <div className="font-medium">{Math.max(0, unitsGPSData.length - unitsGPSData.filter(u=> isRecentPosition(u.latestPosition.time)).length)}</div></div>
                 </div>
 
-                <div className="max-h-36 overflow-auto px-2 space-y-1">
+                <div className="flex-1 overflow-auto px-2 space-y-1">
                   {unitsGPSData.filter(u => {
                     if (!unitSearch) return true;
                     const s = unitSearch.toLowerCase();
@@ -1340,23 +1392,7 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
                         <div className="text-xs text-slate-500">{new Date(u.latestPosition.time).toLocaleTimeString()}</div>
                       </div>
                       <div className="text-xs text-slate-600">
-                        {sensorsByUnit[u.unitId]?.detectionCount ?? '-'}
-                        {showBattery && (() => {
-                          try {
-                            const s = sensorsByUnit[u.unitId];
-                            if (!s) return null;
-                            const bp = s.raw?.battery_percent != null ? Number(s.raw.battery_percent) : null;
-                            const voltage = s.raw?.battery != null ? Number(s.raw.battery) : (s.raw?.line_voltage != null ? Number(s.raw.line_voltage) : (s.lineVoltage != null ? Number(s.lineVoltage) : null));
-                            let pct: number | null = null;
-                            if (bp != null && !Number.isNaN(bp)) pct = bp;
-                            else if (voltage != null && !Number.isNaN(voltage)) {
-                              const calc = calculateBatteryPercentage(voltage, DEFAULT_DASHBOARD_CONFIG.batteryConfig);
-                              pct = calc != null ? Math.round(calc) : null;
-                            }
-                            if (pct != null) return <span className="ml-2 text-xs text-slate-400">({pct}%)</span>;
-                          } catch (e) { /* ignore */ }
-                          return null;
-                        })()}
+                        {getBriefForUnit(u.unitId)}
                       </div>
                     </div>
                   ))}
