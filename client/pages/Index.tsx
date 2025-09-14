@@ -94,6 +94,27 @@ export default function Index() {
   const [isCompressedView, setIsCompressedView] = useState<boolean>(() => (typeof window !== 'undefined' && window.innerWidth < 768) ? true : false);
   const [mobileGridCols, setMobileGridCols] = useState<number>(1);
   const { isDarkMode, toggleDarkMode } = useDarkModeContext();
+
+  // Ensure compact view is enabled automatically on mobile and react to resizes
+  useEffect(() => {
+    const applyResponsiveCompact = () => {
+      if (typeof window === 'undefined') return;
+      const isMobile = window.innerWidth < 768;
+      if (isMobile) setIsCompressedView(true);
+    };
+
+    // Apply once on mount
+    applyResponsiveCompact();
+
+    // Listen for resizes and enforce compact on mobile
+    const handleResize = () => {
+      if (window.innerWidth < 768) {
+        setIsCompressedView(true);
+      }
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
   const { user } = useAuth();
   const isAdmin = user?.username === 'tide' || user?.username === 'admin';
   const [externalHealth, setExternalHealth] = useState<{status: 'healthy'|'unhealthy'|'unknown'; latencyMs?: number; lastChecked?: Date; message?: string}>({status: 'unknown'});
