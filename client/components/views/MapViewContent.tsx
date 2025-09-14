@@ -38,6 +38,7 @@ function MapReady({ mapRef, pendingReplayRef }: any) {
   return null;
 }
 import { RefreshCw, Loader2, AlertCircle, ExternalLink } from 'lucide-react';
+import { getUnitIcon } from '@/components/unit/UnitSystemSettings';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useAuth } from '@/hooks/useAuth';
@@ -246,10 +247,9 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
     }
   };
 
-  // Create custom markers for different unit types
-  const createUnitIcon = (unitType: 'drifter' | 'buoy' | 'shore-station', isRecent: boolean = true, isOverride: boolean = false) => {
+  // Create custom markers for different unit types; now prefers dashboard/unit icons
+  const createUnitIcon = (unitType: 'drifter' | 'buoy' | 'shore-station', isRecent: boolean = true, isOverride: boolean = false, unitId?: string) => {
     const color = unitType === 'buoy' ? '#3b82f6' : (unitType === 'drifter' ? '#16a34a' : '#8b5cf6'); // blue buoys, green drifters, purple shore
-    const opacity = 1.0;
 
     // Different styling for override positions
     const borderColor = isOverride ? '#f59e0b' : 'white'; // orange border for overrides
@@ -257,17 +257,55 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
     const letter = unitType === 'buoy' ? 'B' : (unitType === 'drifter' ? 'D' : 'S');
     const displayLetter = isOverride ? '!' : letter; // Show exclamation for overrides
 
+    // Try to use custom icon set in Unit settings
+    try {
+      if (unitId) {
+        const custom = getUnitIcon(unitId);
+        if (custom) {
+          return L.divIcon({
+            className: 'custom-marker',
+            html: `
+              <div style="width:22px;height:22px;border-radius:6px;border:${borderWidth} solid ${borderColor};overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,0.2);">
+                <img src="${custom}" style="width:100%;height:100%;object-fit:cover;display:block;" />
+              </div>
+            `,
+            iconSize: [22, 22],
+            iconAnchor: [11, 11],
+            popupAnchor: [0, -10]
+          });
+        }
+      }
+    } catch (e) {
+      // ignore
+    }
+
+    // If buoy, use default buoy image (hardcoded)
+    if (unitType === 'buoy') {
+      const buoyUrl = 'https://cdn.builder.io/api/v1/image/assets%2Fbe3fca700613434a8d4f3b2920dcd7a4%2Fcdaeb2cea0e04b2d934b51e9e7338e2d?format=webp&width=800';
+      return L.divIcon({
+        className: 'custom-marker',
+        html: `
+          <div style="width:20px;height:20px;border-radius:6px;border:${borderWidth} solid ${borderColor};overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,0.2);background:${color};">
+            <img src="${buoyUrl}" style="width:100%;height:100%;object-fit:cover;display:block;" />
+          </div>
+        `,
+        iconSize: [20, 20],
+        iconAnchor: [10, 10],
+        popupAnchor: [0, -10]
+      });
+    }
+
+    // Fallback letter marker
     return L.divIcon({
       className: 'custom-marker',
       html: `
         <div style="
           background-color: ${color};
-          width: 20px;
-          height: 20px;
+          width: 18px;
+          height: 18px;
           border-radius: 50%;
           border: ${borderWidth} solid ${borderColor};
-          box-shadow: 0 2px 4px rgba(0,0,0,0.3), ${isRecent ? '0 0 0 6px rgba(22,163,74,0.22)' : '0 0 0 6px rgba(220,38,38,0.22)'};
-          opacity: ${opacity};
+          box-shadow: 0 1px 2px rgba(0,0,0,0.25);
           position: relative;
         ">
           <div style="
@@ -276,13 +314,13 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
             left: 50%;
             transform: translate(-50%, -50%);
             color: white;
-            font-size: 8px;
+            font-size: 9px;
             font-weight: bold;
           ">${displayLetter}</div>
         </div>
       `,
-      iconSize: [20, 20],
-      iconAnchor: [10, 10],
+      iconSize: [18, 18],
+      iconAnchor: [9, 9],
       popupAnchor: [0, -10]
     });
   };
@@ -1491,7 +1529,7 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
 
                     const isRecent = isRecentPosition(unit.latestPosition.time);
                     const isOverride = unit.latestPosition.isOverride || false;
-                    const icon = createUnitIcon(unit.unitType, isRecent, isOverride);
+                    const icon = createUnitIcon(unit.unitType, isRecent, isOverride, unit.unitId);
 
                     return (
                       <React.Fragment key={unit.unitId}>
