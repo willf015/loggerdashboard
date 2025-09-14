@@ -15,7 +15,7 @@ app = Flask(__name__)
 CORS(app)  # Enable CORS for frontend connection
 
 # Configuration
-MAX_MESSAGES = int(os.getenv('MAX_MESSAGES', '2000'))  # Increased from 200 to 2000
+MAX_MESSAGES = int(os.getenv('MAX_MESSAGES', '30000'))  # Default increased to 30000
 FLASK_HOST = os.getenv('FLASK_HOST', '0.0.0.0')
 FLASK_PORT = int(os.getenv('FLASK_PORT', '3000'))
 
