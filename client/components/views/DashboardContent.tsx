@@ -21,6 +21,7 @@ interface DashboardContentProps {
   logs: any[];
   dashboardConfig: DashboardConfig;
   isCompressedView?: boolean;
+  mobileGridCols?: number; // controls columns on small screens (mobile zoom)
   onUnitClick?: (unitId: string) => void;
   onRetry?: () => void;
 }
@@ -296,11 +297,11 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
     return (
       <div
         onClick={() => onUnitClick?.(unit.id)}
-        className="relative group cursor-pointer hover:scale-105 transition-transform duration-200"
+        className="relative group cursor-pointer hover:scale-105 transition-transform duration-200 min-w-0"
         title={`${unit.id}${nickname ? ` (${nickname})` : ''} - Last Report: ${timeSinceLastReport} ago - GPS: ${formatGPSCoordinates(gpsCoordinates)} - ${batteryPercentage ? `${Math.round(batteryPercentage)}%` : 'No battery data'}${sensorData ? ` - ${sensorData.detectionCount} detections` : ''}`}
       >
         <div
-          className={`relative overflow-hidden rounded-lg shadow-sm hover:shadow-md border-2 transition-all duration-200 h-[80px] flex flex-col ${hasActiveAlert ? 'message-alert' : ''}`}
+          className={`relative min-w-0 overflow-hidden rounded-lg shadow-sm hover:shadow-md border-2 transition-all duration-200 h-[80px] flex flex-col ${hasActiveAlert ? 'message-alert' : ''}`}
           style={{
             backgroundColor: (group.colors.background.startsWith('#') ? group.colors.background : group.icon.backgroundColor) + '20',
             borderColor: timeDiffMs < yellowThresholdMs ? '#10b981' : timeDiffMs < redThresholdMs ? '#f59e0b' : '#ef4444'
@@ -636,6 +637,7 @@ interface UnitSectionProps {
   dashboardConfig: DashboardConfig;
   logs: any[];
   isCompressedView?: boolean;
+  mobileGridCols?: number;
   onUnitClick?: (unitId: string) => void;
   messageAlerts: {
     hasActiveAlert: (unitId: string) => boolean;
@@ -643,17 +645,20 @@ interface UnitSectionProps {
   };
 }
 
-function UnitSection({ group, units, dashboardConfig, logs, isCompressedView, onUnitClick, messageAlerts }: UnitSectionProps) {
+function UnitSection({ group, units, dashboardConfig, logs, isCompressedView, mobileGridCols, onUnitClick, messageAlerts }: UnitSectionProps) {
   if (units.length === 0 || !group.enabled) return null;
 
   // Grid classes for different views
+  const mobileCols = mobileGridCols && [1,2,3].includes(mobileGridCols) ? mobileGridCols : 1;
+  const mobileColsClass = mobileCols === 1 ? 'grid-cols-1' : mobileCols === 2 ? 'grid-cols-2' : 'grid-cols-3';
+
   const gridClasses = isCompressedView
-    ? "grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-10 2xl:grid-cols-12 gap-2"
-    : "grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4";
+    ? `grid ${mobileColsClass} sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2`
+    : `grid ${mobileColsClass} sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4`;
 
   return (
     <div className="mb-6 bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-200/60 dark:border-slate-700/60 overflow-hidden">
-      <div className={`px-6 ${isCompressedView ? 'py-2' : 'py-4'} border-b border-slate-200/60 dark:border-slate-700/60`}>
+      <div className={`px-4 md:px-6 ${isCompressedView ? 'py-2' : 'py-4'} border-b border-slate-200/60 dark:border-slate-700/60`}>
         <div className="flex items-center space-x-3">
           <div
             className={`${isCompressedView ? 'w-6 h-6' : 'w-8 h-8'} rounded-lg flex items-center justify-center flex-shrink-0`}
@@ -685,8 +690,8 @@ function UnitSection({ group, units, dashboardConfig, logs, isCompressedView, on
         </div>
       </div>
 
-      <div className={`${isCompressedView ? 'p-3' : 'p-6'}`}>
-        <div className={gridClasses}>
+      <div className={`${isCompressedView ? 'p-3' : 'p-6'} min-w-0 overflow-x-hidden`}>
+        <div className={`min-w-0 ${gridClasses}`}>
           {units
             .sort((a, b) => a.id.localeCompare(b.id))
             .map((unit) => (
@@ -714,6 +719,7 @@ export default function DashboardContent({
   logs,
   dashboardConfig,
   isCompressedView,
+  mobileGridCols,
   onUnitClick,
   onRetry
 }: DashboardContentProps) {
@@ -824,6 +830,7 @@ export default function DashboardContent({
                 dashboardConfig={dashboardConfig}
                 logs={logs}
                 isCompressedView={isCompressedView}
+                mobileGridCols={mobileGridCols}
                 onUnitClick={onUnitClick}
                 messageAlerts={messageAlerts}
               />
@@ -856,6 +863,7 @@ export default function DashboardContent({
               dashboardConfig={dashboardConfig}
               logs={logs}
               isCompressedView={isCompressedView}
+              mobileGridCols={mobileGridCols}
               onUnitClick={onUnitClick}
               messageAlerts={messageAlerts}
             />

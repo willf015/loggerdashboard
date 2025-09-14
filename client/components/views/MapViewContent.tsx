@@ -1178,7 +1178,7 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 overflow-x-hidden">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center space-x-3">
@@ -1191,40 +1191,13 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
             </Link>
           )}
 
-          <div>
+          <div className="hidden md:block">
             <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">GPS Map View</h1>
             <p className="text-slate-600 dark:text-slate-400 mt-1">Real-time GPS tracking of all units</p>
           </div>
         </div>
         
-        <div className="flex items-center space-x-2">
-         
-          <Button
-            onClick={fetchLogsAndProcessGPS}
-            disabled={loading}
-            variant="outline"
-            size="sm"
-            className="flex items-center space-x-2"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
-          </Button>
-
-          <Button
-            onClick={() => {
-              console.log("📍 Manual GPS override refresh triggered");
-              loadGPSOverrides();
-              const gpsData = processGPSData(logs);
-              setUnitsGPSData(gpsData);
-            }}
-            variant="outline"
-            size="sm"
-            className="flex items-center space-x-2"
-          >
-            <RefreshCw className="w-4 h-4" />
-            <span>Override Sync</span>
-          </Button>
-
+        <div className="hidden md:flex items-center space-x-2">
           <Button
             onClick={() => { replayLatestHopsNow(); }}
             variant="outline"
@@ -1255,7 +1228,7 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
                 <ul className="list-disc list-inside mt-1 space-y-1">
                   <li>Ensure the external log server is running and accessible</li>
                   <li>Check network connectivity to the GPS data source</li>
-                  <li>Try refreshing the page or clicking the Refresh button</li>
+                  <li>Try refreshing the page</li>
                 </ul>
               </div>
             </div>
@@ -1265,29 +1238,12 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
 
       {/* Map */}
       <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center justify-between">
-            Unit Positions - Charleston Area
-            <div className="flex items-center space-x-4 text-sm text-muted-foreground">
-              <div className="flex items-center space-x-2">
-                <div className="w-3 h-3 rounded-full bg-blue-500 border border-white"></div>
-                <span>Buoys</span>
-              </div>
-              <div className="flex items-center space-x-2">
-                <div className="w-3 h-3 rounded-full bg-purple-500 border border-white"></div>
-                <span>Shore Stations</span>
-              </div>
-            </div>
-          </CardTitle>
-          <CardDescription>
-            Real-time GPS positions, servers, and manual overrides. Orange borders indicate manually set positions.
-          </CardDescription>
-        </CardHeader>
+        <CardHeader />
         <CardContent>
-          <div className="h-[600px] w-full rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 relative flex">
+          <div className="h-[60vh] md:h-[600px] w-full rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 relative flex">
 
             {/* Left interactive panel (over map) */}
-            <Card className="w-72 flex-shrink-0 rounded-lg shadow-lg border border-slate-200 dark:border-slate-700 overflow-auto">
+            <Card className="hidden md:block w-72 flex-shrink-0 rounded-lg shadow-lg border border-slate-200 dark:border-slate-700 overflow-auto">
               <CardHeader className="p-3">
                 <div className="flex items-center justify-between">
                   <div className="text-sm font-semibold">Sensor Parameters</div>
@@ -1372,7 +1328,7 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
                   <div>Offline <div className="font-medium">{Math.max(0, unitsGPSData.length - unitsGPSData.filter(u=> isRecentPosition(u.latestPosition.time)).length)}</div></div>
                 </div>
 
-                <div className="max-h-36 overflow-auto -mx-2 px-2 space-y-1">
+                <div className="max-h-36 overflow-auto px-2 space-y-1">
                   {unitsGPSData.filter(u => {
                     if (!unitSearch) return true;
                     const s = unitSearch.toLowerCase();
@@ -1407,6 +1363,7 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
                 </div>
               </CardContent>
             </Card>
+
 
             {unitsGPSData.length > 0 ? (
               (viewMode === 'leaflet') ? (
