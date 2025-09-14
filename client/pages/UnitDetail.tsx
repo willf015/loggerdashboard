@@ -220,6 +220,30 @@ const getMessageSummary = (msg: any): string => {
   }
 };
 
+// Map message types to small icons for compact display
+const getMessageTypeIcon = (messageType: string) => {
+  switch (messageType) {
+    case 'GpsMessage':
+      return <MapPin className="w-4 h-4 text-slate-700 dark:text-slate-200" />;
+    case 'VoltageMessage':
+      return <Battery className="w-4 h-4 text-slate-700 dark:text-slate-200" />;
+    case 'RxLiveStatusMessage':
+      return <Activity className="w-4 h-4 text-purple-700 dark:text-purple-300" />;
+    case 'MaximetMessage':
+      return <Navigation className="w-4 h-4 text-emerald-700 dark:text-emerald-300" />;
+    case 'AlertMessage':
+      return <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-300" />;
+    case 'SystemMessage':
+      return <Database className="w-4 h-4 text-indigo-700 dark:text-indigo-300" />;
+    case 'ConfigMessage':
+      return <Settings className="w-4 h-4 text-yellow-700 dark:text-yellow-300" />;
+    case 'StatusMessage':
+      return <TrendingUp className="w-4 h-4 text-slate-700 dark:text-slate-200" />;
+    default:
+      return <Database className="w-4 h-4 text-slate-700 dark:text-slate-200" />;
+  }
+};
+
 interface UnitStatus {
   id: string;
   lastMessageTime: string;
@@ -662,70 +686,42 @@ export default function UnitDetail() {
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 dark:from-slate-900 dark:to-slate-800">
       {/* Header */}
       <div className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm border-b border-slate-200/60 dark:border-slate-700/60 sticky top-0 z-40">
-        <div className="max-w-7xl mx-auto px-6 py-4">
+        <div className="max-w-7xl mx-auto px-4 py-2">
           <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-4">
-              <Button
-                onClick={() => navigate('/')}
-                variant="ghost"
-                size="sm"
-                className="flex items-center space-x-2"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                <span>Back to Dashboard</span>
-              </Button>
-              
+            <div className="flex items-center space-x-3">
+              <button onClick={() => navigate('/')} aria-label="Back" className="p-2 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800">
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+
               <div className="flex items-center space-x-3">
-                <div className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${
-                  unitColor === 'green' ? 'bg-green-600' :
-                  unitColor === 'blue' ? 'bg-blue-600' : 'bg-purple-600'
-                }`}>
-                  <span className="text-white font-bold">
-                    {unitType === 'drifter' ? 'D' : unitType === 'buoy' ? 'B' : 'S'}
-                  </span>
+                <div className={`w-8 h-8 md:w-10 md:h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${unitColor === 'green' ? 'bg-green-600' : unitColor === 'blue' ? 'bg-blue-600' : 'bg-purple-600'}`}>
+                  <span className="text-white font-bold text-sm">{unitType === 'drifter' ? 'D' : unitType === 'buoy' ? 'B' : 'S'}</span>
                 </div>
-                <div>
-                  <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-                    {unitTypeName} {unitId}
-                  </h1>
+                <div className="min-w-0">
+                  <h1 className="text-lg md:text-2xl font-semibold text-slate-900 dark:text-slate-100 truncate">{unitTypeName} {unitId}</h1>
                   {unitStatus && (
-                    <p className="text-sm text-slate-600 dark:text-slate-400">
-                      Last message: {formatTimeSince(unitStatus.lastServerTime)} • {unitStatus.messageCount} total messages
-                    </p>
+                    <p className="text-xs md:text-sm text-slate-600 dark:text-slate-400 truncate">Last: {formatTimeSince(unitStatus.lastServerTime)} • {unitStatus.messageCount}</p>
                   )}
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center space-x-4">
+            <div className="flex items-center space-x-2">
               {lastUpdate && (
-                <div className="text-sm text-slate-600 dark:text-slate-400">
+                <div className="text-xs text-slate-600 dark:text-slate-400 hidden md:block">
                   Updated: {formatTimeShortInTimezone(lastUpdate, unitId || '', logs)}
                 </div>
               )}
 
-              {/* Change Settings Button */}
               {unitIPConfig && (
-                <Button
-                  onClick={handleChangeSettings}
-                  variant="default"
-                  size="sm"
-                  className="flex items-center space-x-2 bg-blue-600 hover:bg-blue-700"
-                >
+                <Button onClick={handleChangeSettings} variant="default" size="sm" className="hidden md:inline-flex items-center space-x-2 bg-blue-600 hover:bg-blue-700">
                   <Settings className="w-4 h-4" />
-                  <span>Change Settings</span>
+                  <span>Change</span>
                 </Button>
               )}
 
-              <Button
-                onClick={fetchData}
-                variant="outline"
-                size="sm"
-                disabled={refreshing}
-                className="flex items-center space-x-2"
-              >
+              <Button onClick={fetchData} variant="outline" size="sm" disabled={refreshing} className="p-2">
                 <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
-                <span>Refresh</span>
               </Button>
             </div>
           </div>
@@ -755,14 +751,14 @@ export default function UnitDetail() {
         ) : (
           <>
             {/* Status Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+            <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
               <Card>
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                   <CardTitle className="text-sm font-medium">Status</CardTitle>
                   <Database className="h-4 w-4 text-muted-foreground" />
                 </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold text-green-600">Active</div>
+                <CardContent className="p-3">
+                  <div className="text-lg md:text-2xl font-bold text-green-600">Active</div>
                   <p className="text-xs text-muted-foreground">
                     {formatTimeSince(unitStatus?.lastServerTime || '')}
                   </p>
@@ -774,8 +770,8 @@ export default function UnitDetail() {
                   <CardTitle className="text-sm font-medium">Messages</CardTitle>
                   <Clock className="h-4 w-4 text-muted-foreground" />
                 </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold">{unitLogs.length}</div>
+                <CardContent className="p-3">
+                  <div className="text-lg md:text-2xl font-bold">{unitLogs.length}</div>
                   <p className="text-xs text-muted-foreground">
                     {messageTypes.length} message types
                   </p>
@@ -788,8 +784,8 @@ export default function UnitDetail() {
                     <CardTitle className="text-sm font-medium">Latest Voltage</CardTitle>
                     <Battery className="h-4 w-4 text-muted-foreground" />
                   </CardHeader>
-                  <CardContent>
-                    <div className="text-2xl font-bold">{voltageData[voltageData.length - 1]?.battery.toFixed(2)}V</div>
+                  <CardContent className="p-3">
+                    <div className="text-lg md:text-2xl font-bold">{voltageData[voltageData.length - 1]?.battery.toFixed(2)}V</div>
                     <p className="text-xs text-muted-foreground">
                       Solar: {voltageData[voltageData.length - 1]?.solar.toFixed(2)}V • System: {voltageData[voltageData.length - 1]?.system.toFixed(2)}V
                     </p>
@@ -812,8 +808,8 @@ export default function UnitDetail() {
                       </CardTitle>
                       <Satellite className="h-4 w-4 text-muted-foreground" />
                     </CardHeader>
-                    <CardContent>
-                      <div className="text-lg font-bold">
+                    <CardContent className="p-3">
+                      <div className="text-sm md:text-lg font-bold">
                         {effectiveGPS.latitude.toFixed(4)}°N
                       </div>
                       <p className="text-xs text-muted-foreground">
@@ -827,7 +823,7 @@ export default function UnitDetail() {
 
             {/* Tabbed Content */}
             <Tabs defaultValue={messageTypes.includes('VoltageMessage') ? 'voltage' : messageTypes.includes('GpsMessage') ? 'gps' : messageTypes.includes('RxLiveStatusMessage') ? 'sensors' : messageTypes.includes('MaximetMessage') ? 'weather' : 'logs'} className="space-y-6">
-              <TabsList className="grid w-full grid-cols-6">
+              <TabsList className="flex w-full space-x-2 overflow-x-auto">
                 {messageTypes.includes('VoltageMessage') && (
                   <TabsTrigger value="voltage" className="flex items-center space-x-2">
                     <TrendingUp className="w-4 h-4" />
@@ -1009,7 +1005,7 @@ export default function UnitDetail() {
                         </div>
                       </div>
 
-                      <div style={{ width: '100%', height: '400px' }}>
+                      <div className="w-full h-72 sm:h-96">
                         <ResponsiveContainer width="100%" height="100%">
                           <LineChart data={voltageData}>
                             {/* Day/Night Cycle Overlays */}
@@ -1393,7 +1389,7 @@ export default function UnitDetail() {
                         </CardDescription>
                       </CardHeader>
                       <CardContent>
-                        <div style={{ width: '100%', height: '500px' }} className="rounded-lg overflow-hidden border border-slate-200 dark:border-slate-600">
+                        <div className="rounded-lg overflow-hidden border border-slate-200 dark:border-slate-600 h-64 sm:h-96 md:h-[500px]">
                           <MapContainer
                             center={mapCenter as [number, number]}
                             zoom={15}
@@ -1522,8 +1518,8 @@ export default function UnitDetail() {
                                   >
                                     <div className="flex items-start justify-between mb-2">
                                       <div className="flex items-center space-x-2">
-                                        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${getMessageTypeColors(messageType)}`}>
-                                          {messageType}
+                                        <span className={`inline-flex items-center justify-center w-6 h-6 rounded-full ${getMessageTypeColors(messageType)}`} title={messageType}>
+                                          {getMessageTypeIcon(messageType)}
                                         </span>
                                         <span className="text-xs text-slate-500 dark:text-slate-400">
                                           {formatTimeSince(log.server_received_at || log.time)}

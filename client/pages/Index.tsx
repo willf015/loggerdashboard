@@ -92,7 +92,7 @@ export default function Index() {
   const [activeView, setActiveView] = useState<'dashboard' | 'map' | 'config' | 'users'>('dashboard');
   const [dashboardConfig, setDashboardConfig] = useState<DashboardConfig>(DEFAULT_DASHBOARD_CONFIG);
   const [isCompressedView, setIsCompressedView] = useState<boolean>(() => (typeof window !== 'undefined' && window.innerWidth < 768) ? true : false);
-  const [mobileGridCols, setMobileGridCols] = useState<number>(1);
+  const [mobileGridCols, setMobileGridCols] = useState<number>(() => (typeof window !== 'undefined' && window.innerWidth < 768) ? 2 : 1);
   const { isDarkMode, toggleDarkMode } = useDarkModeContext();
 
   // Ensure compact view is enabled automatically on mobile and react to resizes
@@ -100,7 +100,10 @@ export default function Index() {
     const applyResponsiveCompact = () => {
       if (typeof window === 'undefined') return;
       const isMobile = window.innerWidth < 768;
-      if (isMobile) setIsCompressedView(true);
+      if (isMobile) {
+        setIsCompressedView(true);
+        setMobileGridCols(2);
+      }
     };
 
     // Apply once on mount
@@ -110,6 +113,7 @@ export default function Index() {
     const handleResize = () => {
       if (window.innerWidth < 768) {
         setIsCompressedView(true);
+        setMobileGridCols(2);
       }
     };
     window.addEventListener('resize', handleResize);
@@ -710,9 +714,6 @@ export default function Index() {
           <div className="flex items-center justify-end space-x-4">
           {/* Auto-refresh indicator and manual refresh (hidden on mobile) */}
           <div className="hidden md:flex items-center space-x-2">
-            <div className={`w-2 h-2 rounded-full ${isAutoRefreshActive ? 'bg-green-500 animate-pulse' : 'bg-gray-400'}`}></div>
-            <RefreshCw className={`w-4 h-4 text-slate-400 ${loading ? 'animate-spin' : ''}`} />
-
             {/* External log server health indicator */}
             <div className="flex items-center space-x-2 px-2">
               <div className={`w-2 h-2 rounded-full ${externalHealth.status === 'healthy' ? 'bg-green-500' : externalHealth.status === 'reconnecting' ? 'bg-yellow-500' : externalHealth.status === 'unhealthy' ? 'bg-red-500' : 'bg-gray-400'}`}></div>
@@ -728,16 +729,6 @@ export default function Index() {
               className="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
             >
               Auto-refresh: 5s {isAutoRefreshActive ? '(Active)' : '(Paused)'}
-            </Button>
-            <Button
-              onClick={() => fetchLogs()}
-              variant="outline"
-              size="sm"
-              disabled={loading}
-              className="flex items-center space-x-1"
-            >
-              <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
-              <span>Refresh Now</span>
             </Button>
           </div>
 
