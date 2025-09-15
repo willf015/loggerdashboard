@@ -406,14 +406,42 @@ export default function UnitDetail() {
     setError(null);
 
     try {
-      const response = await authenticatedGet("/api/external-logs");
-      const data = await handleApiResponse<any[]>(response);
-      const allLogs = Array.isArray(data) ? data : [];
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort('Request timeout'), 10000);
+      let response: Response;
+      try {
+        response = await authenticatedGet("/api/external-logs", { signal: controller.signal, cache: 'no-cache' });
+      } catch (e) {
+        console.warn('UnitDetail: network fetch failed, continuing with empty data', e);
+        // Construct an empty response-like object
+        response = {
+          ok: false,
+          status: 0,
+          statusText: 'Network error',
+          headers: new Headers({ 'Content-Type': 'application/json', 'X-Network-Error': 'true' }),
+          async json() { return []; },
+          async text() { return JSON.stringify({ error: 'Network error' }); }
+        } as unknown as Response;
+      } finally {
+        clearTimeout(timeout);
+      }
+
+      let allLogs: any[] = [];
+      if (response.ok) {
+        try { allLogs = await response.json(); } catch { allLogs = []; }
+      } else {
+        const isNetwork = response.status === 0 || response.headers.get('X-Network-Error') === 'true';
+        if (!isNetwork) {
+          setError(`Failed to load logs (HTTP ${response.status})`);
+        }
+      }
+
+      allLogs = Array.isArray(allLogs) ? allLogs : [];
       setLogs(allLogs);
 
       // Find unit-specific logs and status
       const unitLogs = allLogs.filter((log: LogEntry) => log.origin?.id === unitId);
-      
+
       if (unitLogs.length > 0) {
         // Sort by server time and get latest
         const sortedLogs = unitLogs.sort((a: LogEntry, b: LogEntry) => {

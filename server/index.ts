@@ -10,6 +10,7 @@ import { login, register, me, logout, listUsers, changePassword } from "./routes
 import { oauthLogin, getOAuthTokenInfo, refreshOAuthToken } from "./routes/oauth";
 import { authMiddleware } from "./auth/middleware";
 import { initializeDefaultUser } from "./auth/users";
+import { getAllExternalSettings, getUnitExternalSettings, patchUnitExternalSettings, putUnitExternalSettings, downloadExternalSettings } from "./routes/external-settings";
 // Admin routes
 import { submitAccountRequest, listAccountRequests, updateAccountRequestStatus, createUserAdmin, getUsersAdmin, updateUserAllowedUnits } from './routes/admin';
 
@@ -81,6 +82,13 @@ export function createServer() {
   // Email alert management (protected)
   app.get("/api/email-alerts/check", authMiddleware, checkEmailAlerts);
   app.post("/api/email-alerts/test", authMiddleware, testEmailAlert);
+
+  // External settings proxy (protected)
+  app.get("/api/external-settings", authMiddleware, getAllExternalSettings);
+  app.get("/api/external-settings/download", authMiddleware, downloadExternalSettings);
+  app.get("/api/external-settings/:unitId", authMiddleware, getUnitExternalSettings);
+  app.patch("/api/external-settings/:unitId", authMiddleware, patchUnitExternalSettings);
+  app.put("/api/external-settings/:unitId", authMiddleware, putUnitExternalSettings);
 
   return app;
 }

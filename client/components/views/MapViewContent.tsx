@@ -137,6 +137,33 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
   const [links, setLinks] = useState<UnitToServerLink[]>([]);
   const [showTracks, setShowTracks] = useState(true);
 
+  // Sync shared icons from server on mount so getUnitIcon has local cache
+  useEffect(() => {
+    (async () => {
+      try {
+        const resp = await authenticatedGet('/api/external-settings');
+        if (!resp.ok) return;
+        const all = await resp.json();
+        if (!all || typeof all !== 'object') return;
+        const savedIcons = localStorage.getItem('unitIcons');
+        let icons: any[] = savedIcons ? JSON.parse(savedIcons) : [];
+        const byId: Record<string, any> = Object.fromEntries(icons.map(i => [i.unitId, i]));
+        for (const [unitId, settings] of Object.entries(all)) {
+          const s: any = settings as any;
+          if (s && s.unitIcon && s.unitIcon.iconDataUrl) {
+            byId[unitId] = {
+              unitId,
+              iconDataUrl: s.unitIcon.iconDataUrl,
+              fileName: s.unitIcon.fileName || `icon-${unitId}`,
+              lastUpdated: s.unitIcon.lastUpdated || new Date().toISOString()
+            };
+          }
+        }
+        localStorage.setItem('unitIcons', JSON.stringify(Object.values(byId)));
+      } catch (e) {}
+    })();
+  }, []);
+
   // Sensor display controls
   const [showSensors, setShowSensors] = useState<boolean>(false);
   const [showBattery, setShowBattery] = useState<boolean>(false);

@@ -9,7 +9,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { Save, MapPin, Network, Settings, AlertTriangle, CheckCircle, Shield, Image, Upload, X, Mail } from 'lucide-react';
-import { authenticatedPost, handleApiResponse } from '@/lib/api';
+import { authenticatedPost, authenticatedGet, authenticatedFetch, handleApiResponse } from '@/lib/api';
 
 interface UnitGPSOverride {
   unitId: string;
@@ -127,14 +127,39 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
 
   // Load existing settings
   useEffect(() => {
-    const loadSettings = () => {
+    const loadSettings = async () => {
       try {
+        // Try loading from server to sync shared settings (icon, etc.)
+        try {
+          const resp = await authenticatedGet(`/api/external-settings/${encodeURIComponent(unitId)}`);
+          if (resp.ok) {
+            const serverSettings = await resp.json();
+            if (serverSettings && serverSettings.unitIcon && serverSettings.unitIcon.iconDataUrl) {
+              const newIcon: UnitIcon = {
+                unitId,
+                iconDataUrl: serverSettings.unitIcon.iconDataUrl,
+                fileName: serverSettings.unitIcon.fileName || `icon-${unitId}`,
+                lastUpdated: serverSettings.unitIcon.lastUpdated || new Date().toISOString()
+              };
+              const savedIcons = localStorage.getItem('unitIcons');
+              let icons: UnitIcon[] = savedIcons ? JSON.parse(savedIcons) : [];
+              const idx = icons.findIndex(i => i.unitId === unitId);
+              if (idx >= 0) icons[idx] = newIcon; else icons.push(newIcon);
+              localStorage.setItem('unitIcons', JSON.stringify(icons));
+              setUnitIcon(newIcon);
+              setIconPreview(newIcon.iconDataUrl);
+            }
+          }
+        } catch (e) {
+          console.warn('Could not fetch unit settings from server:', e);
+        }
+
         // Load GPS overrides
         const savedOverrides = localStorage.getItem('unitGPSOverrides');
         if (savedOverrides) {
           const overrides: UnitGPSOverride[] = JSON.parse(savedOverrides);
           const unitOverride = overrides.find(override => override.unitId === unitId);
-          
+
           if (unitOverride) {
             setGpsOverride(unitOverride);
             setLatitude(unitOverride.latitude.toString());
@@ -516,17 +541,22 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
         lastUpdated: new Date().toISOString()
       };
 
+      const resp = await authenticatedFetch(`/api/external-settings/${encodeURIComponent(unitId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ unitIcon: newIcon })
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+
       const savedIcons = localStorage.getItem('unitIcons');
       let icons: UnitIcon[] = savedIcons ? JSON.parse(savedIcons) : [];
-
       const existingIndex = icons.findIndex(icon => icon.unitId === unitId);
       if (existingIndex >= 0) {
         icons[existingIndex] = newIcon;
       } else {
         icons.push(newIcon);
       }
-
       localStorage.setItem('unitIcons', JSON.stringify(icons));
+
       setUnitIcon(newIcon);
       setIconSaveStatus('success');
       setTimeout(() => setIconSaveStatus('idle'), 2000);
@@ -538,14 +568,19 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
     }
   };
 
-  const removeIcon = () => {
+  const removeIcon = async () => {
     setIconSaving(true);
     setIconSaveStatus('idle');
 
     try {
+      const resp = await authenticatedFetch(`/api/external-settings/${encodeURIComponent(unitId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ unitIcon: null })
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+
       const savedIcons = localStorage.getItem('unitIcons');
       let icons: UnitIcon[] = savedIcons ? JSON.parse(savedIcons) : [];
-
       icons = icons.filter(icon => icon.unitId !== unitId);
       localStorage.setItem('unitIcons', JSON.stringify(icons));
 

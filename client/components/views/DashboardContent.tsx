@@ -3,6 +3,7 @@ import { AlertCircle, Battery, RefreshCw, MapPinOff, MapPin, Shield, Radar, Cloc
 import { Button } from '@/components/ui/button';
 import { DashboardConfig, getUnitGroup, interpolateColor, calculateBatteryPercentage } from '@/types/dashboard-config';
 import { getUnitNickname, isUnitOutsideGeofence, getUnitGeofence, getUnitIcon } from '@/components/unit/UnitSystemSettings';
+import { authenticatedGet } from '@/lib/api';
 import { useTimeSince } from '@/hooks/useTimeSince';
 import { useMessageAlert } from '@/hooks/useMessageAlert';
 
@@ -25,6 +26,7 @@ interface DashboardContentProps {
   onUnitClick?: (unitId: string) => void;
   onRetry?: () => void;
 }
+
 
 // Get latest battery voltage for a unit from logs
 const getLatestVoltage = (unitId: string, logs: any[]): number | null => {
@@ -749,6 +751,35 @@ export default function DashboardContent({
 }: DashboardContentProps) {
   // Use message alert hook to track new messages
   const messageAlerts = useMessageAlert(reportedUnits);
+
+  // On mount, sync shared settings (icons) from server into local cache so getUnitIcon works without async
+  useEffect(() => {
+    (async () => {
+      try {
+        const resp = await authenticatedGet('/api/external-settings');
+        if (!resp.ok) return;
+        const all = await resp.json();
+        if (!all || typeof all !== 'object') return;
+        const savedIcons = localStorage.getItem('unitIcons');
+        let icons: any[] = savedIcons ? JSON.parse(savedIcons) : [];
+        const byId: Record<string, any> = Object.fromEntries(icons.map(i => [i.unitId, i]));
+        for (const [unitId, settings] of Object.entries(all)) {
+          const s: any = settings as any;
+          if (s && s.unitIcon && s.unitIcon.iconDataUrl) {
+            byId[unitId] = {
+              unitId,
+              iconDataUrl: s.unitIcon.iconDataUrl,
+              fileName: s.unitIcon.fileName || `icon-${unitId}`,
+              lastUpdated: s.unitIcon.lastUpdated || new Date().toISOString()
+            };
+          }
+        }
+        localStorage.setItem('unitIcons', JSON.stringify(Object.values(byId)));
+      } catch (e) {
+        console.warn('Failed to sync external settings:', e);
+      }
+    })();
+  }, []);
 
   // Group units dynamically based on configuration
   const allUnits = Array.from(reportedUnits.values());
