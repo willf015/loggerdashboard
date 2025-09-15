@@ -134,6 +134,8 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
           const resp = await authenticatedGet(`/api/external-settings/${encodeURIComponent(unitId)}`);
           if (resp.ok) {
             const serverSettings = await resp.json();
+
+            // Sync custom icon from server -> local storage/state
             if (serverSettings && serverSettings.unitIcon && serverSettings.unitIcon.iconDataUrl) {
               const newIcon: UnitIcon = {
                 unitId,
@@ -148,6 +150,28 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
               localStorage.setItem('unitIcons', JSON.stringify(icons));
               setUnitIcon(newIcon);
               setIconPreview(newIcon.iconDataUrl);
+            }
+
+            // Sync nickname from server -> local storage/state
+            if (serverSettings && Object.prototype.hasOwnProperty.call(serverSettings, 'nickname')) {
+              const serverNick = serverSettings.nickname;
+              const savedNicknames = localStorage.getItem('unitNicknames');
+              let nicknames: UnitNickname[] = savedNicknames ? JSON.parse(savedNicknames) : [];
+              // remove any existing entry for this unit
+              nicknames = nicknames.filter(n => n.unitId !== unitId);
+              if (serverNick) {
+                const newNick: UnitNickname = {
+                  unitId,
+                  nickname: String(serverNick),
+                  lastUpdated: new Date(serverSettings.updated_at || serverSettings.lastUpdated || Date.now()).toISOString()
+                };
+                nicknames.push(newNick);
+                setNickname(newNick.nickname);
+              } else {
+                // server explicitly has no nickname
+                setNickname('');
+              }
+              localStorage.setItem('unitNicknames', JSON.stringify(nicknames));
             }
           }
         } catch (e) {
@@ -321,48 +345,32 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
   };
 
   const saveNickname = async () => {
-    if (!nickname.trim()) {
-      // If nickname is empty, remove it
-      try {
-        const savedNicknames = localStorage.getItem('unitNicknames');
-        let nicknames: UnitNickname[] = savedNicknames ? JSON.parse(savedNicknames) : [];
-
-        nicknames = nicknames.filter(nick => nick.unitId !== unitId);
-        localStorage.setItem('unitNicknames', JSON.stringify(nicknames));
-
-        setNicknameSaveStatus('success');
-        setTimeout(() => setNicknameSaveStatus('idle'), 2000);
-      } catch (error) {
-        setNicknameSaveStatus('error');
-        setTimeout(() => setNicknameSaveStatus('idle'), 3000);
-      }
-      return;
-    }
-
     setNicknameSaving(true);
     setNicknameSaveStatus('idle');
 
     try {
-      const newNickname: UnitNickname = {
-        unitId,
-        nickname: nickname.trim(),
-        lastUpdated: new Date().toISOString()
-      };
+      const trimmed = nickname.trim();
+      // Persist to Flask via proxy
+      const resp = await authenticatedFetch(`/api/external-settings/${encodeURIComponent(unitId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ nickname: trimmed || null })
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
 
+      // Mirror to localStorage
       const savedNicknames = localStorage.getItem('unitNicknames');
       let nicknames: UnitNickname[] = savedNicknames ? JSON.parse(savedNicknames) : [];
-
-      const existingIndex = nicknames.findIndex(nick => nick.unitId === unitId);
-      if (existingIndex >= 0) {
-        nicknames[existingIndex] = newNickname;
-      } else {
-        nicknames.push(newNickname);
+      nicknames = nicknames.filter(n => n.unitId !== unitId);
+      if (trimmed) {
+        nicknames.push({ unitId, nickname: trimmed, lastUpdated: new Date().toISOString() });
       }
-
       localStorage.setItem('unitNicknames', JSON.stringify(nicknames));
+      setNickname(trimmed);
+
       setNicknameSaveStatus('success');
       setTimeout(() => setNicknameSaveStatus('idle'), 2000);
     } catch (error) {
+      console.error('Failed to save nickname:', error);
       setNicknameSaveStatus('error');
       setTimeout(() => setNicknameSaveStatus('idle'), 3000);
     } finally {
