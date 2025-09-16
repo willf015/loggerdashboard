@@ -4,12 +4,60 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
-import { Save, MapPin, Network, Settings, AlertTriangle, CheckCircle, Shield, Image, Upload, X, Mail } from 'lucide-react';
-import { authenticatedPost, authenticatedGet, authenticatedFetch, handleApiResponse } from '@/lib/api';
+import { Save, MapPin, Network, Settings, AlertTriangle, CheckCircle, Shield, Image, Upload, X } from 'lucide-react';
+import { authenticatedGet, authenticatedFetch } from '@/lib/api';
+
+// Helper to determine external settings base and robust fetch with fallbacks
+const getExternalSettingsOverrideBase = (): string | null => {
+  try {
+    if (typeof window === 'undefined') return null;
+    const fromLs = localStorage.getItem('externalSettingsBaseUrl');
+    if (fromLs && /^https?:\/\//i.test(fromLs)) return fromLs.replace(/\/$/, '');
+    const params = new URLSearchParams(window.location.search);
+    const fromQuery = params.get('extSettingsBase');
+    if (fromQuery && /^https?:\/\//i.test(fromQuery)) return fromQuery.replace(/\/$/, '');
+  } catch {}
+  return null;
+};
+
+const settingsFetch = async (path: string, options: RequestInit = {}): Promise<Response> => {
+  const candidates: string[] = [];
+  const override = getExternalSettingsOverrideBase();
+  if (override) candidates.push(override);
+  // Proxy path
+  candidates.push('/api/external-settings');
+  // Local dev fallbacks (browser direct)
+  if (typeof window !== 'undefined') {
+    candidates.push('http://localhost:3000/settings', 'http://127.0.0.1:3000/settings');
+  }
+  // Ensure uniqueness
+  const seen = new Set<string>();
+  const bases = candidates.filter(b => { if (seen.has(b)) return false; seen.add(b); return true; });
+
+  let lastResp: Response | null = null;
+  for (const base of bases) {
+    try {
+      if (base.startsWith('http')) {
+        const headers: Record<string, string> = { 'Accept': 'application/json', 'Content-Type': 'application/json', ...(options.headers as Record<string, string> || {}) };
+        const resp = await fetch(base + path, { ...options, headers, credentials: 'omit' });
+        if (resp.ok) return resp;
+        lastResp = resp;
+      } else {
+        // Proxy
+        const resp = await authenticatedFetch(base + path, options);
+        if (resp.ok) return resp;
+        lastResp = resp;
+      }
+    } catch (e) {
+      // Try next candidate
+      continue;
+    }
+  }
+  return lastResp as Response;
+};
 
 interface UnitGPSOverride {
   unitId: string;
@@ -51,18 +99,6 @@ interface UnitIcon {
   lastUpdated: string;
 }
 
-interface UnitEmailAlert {
-  unitId: string;
-  enabled: boolean;
-  emailAddress: string;
-  thresholdHours: number; // Hours since last message before sending alert (1-168 hours)
-  description?: string;
-  lastUpdated: string;
-  // Spam prevention fields
-  lastEmailSent?: string; // ISO timestamp of last email sent
-  isCurrentlyAlerting?: boolean; // Whether unit is currently in alert state
-  lastMessageTimestamp?: string; // Timestamp of last known message
-}
 
 interface UnitSystemSettingsProps {
   unitId: string;
@@ -75,6 +111,33 @@ interface UnitSystemSettingsProps {
   onGPSOverrideChange?: (override: UnitGPSOverride | null) => void;
   onIPConfigChange?: (ipConfig: UnitIPConfig | null) => void;
   onNavigateToSystemConfig?: () => void;
+}
+
+// Compress image to a small square/webp data URL
+async function compressImage(file: File, maxSize = 128, mime = 'image/webp', quality = 0.8): Promise<string> {
+  const dataUrl: string = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = document.createElement('img');
+    image.onload = () => resolve(image);
+    image.onerror = (e) => reject(e);
+    image.src = dataUrl;
+  });
+
+  const canvas = document.createElement('canvas');
+  const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+  canvas.width = Math.max(1, Math.round(img.width * scale));
+  canvas.height = Math.max(1, Math.round(img.height * scale));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas unsupported');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL(mime, quality);
 }
 
 export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrideChange, onIPConfigChange, onNavigateToSystemConfig }: UnitSystemSettingsProps) {
@@ -115,25 +178,22 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
   const [iconSaving, setIconSaving] = useState(false);
   const [iconSaveStatus, setIconSaveStatus] = useState<'idle' | 'success' | 'error'>('idle');
 
-  // Email alert state
-  const [emailAlert, setEmailAlert] = useState<UnitEmailAlert | null>(null);
-  const [emailEnabled, setEmailEnabled] = useState(false);
-  const [emailAddress, setEmailAddress] = useState('');
-  const [thresholdHours, setThresholdHours] = useState(24); // Default to 24 hours
-  const [emailSaving, setEmailSaving] = useState(false);
-  const [emailSaveStatus, setEmailSaveStatus] = useState<'idle' | 'success' | 'error'>('idle');
-  const [testingEmail, setTestingEmail] = useState(false);
-  const [testEmailStatus, setTestEmailStatus] = useState<'idle' | 'success' | 'error'>('idle');
+  // Email alerts removed
+
+  // Master save state
+  const [allSaving, setAllSaving] = useState(false);
+  const [allSaveStatus, setAllSaveStatus] = useState<'idle' | 'success' | 'error'>('idle');
 
   // Load existing settings
   useEffect(() => {
     const loadSettings = async () => {
       try {
+        let serverSettings: any = null;
         // Try loading from server to sync shared settings (icon, etc.)
         try {
-          const resp = await authenticatedGet(`/api/external-settings/${encodeURIComponent(unitId)}`);
+          const resp = await settingsFetch(`/${encodeURIComponent(unitId)}`, { method: 'GET' });
           if (resp.ok) {
-            const serverSettings = await resp.json();
+            serverSettings = await resp.json();
 
             // Sync custom icon from server -> local storage/state
             if (serverSettings && serverSettings.unitIcon && serverSettings.unitIcon.iconDataUrl) {
@@ -178,12 +238,27 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
           console.warn('Could not fetch unit settings from server:', e);
         }
 
-        // Load GPS overrides
+        // Sync GPS override from server -> local
+        // and fall back to localStorage if not present on server
+        if (serverSettings && serverSettings.gpsOverride) {
+          const s = serverSettings.gpsOverride as UnitGPSOverride;
+          const savedOverrides = localStorage.getItem('unitGPSOverrides');
+          let overrides: UnitGPSOverride[] = savedOverrides ? JSON.parse(savedOverrides) : [];
+          overrides = overrides.filter(o => o.unitId !== unitId);
+          overrides.push({
+            unitId,
+            enabled: !!s.enabled,
+            latitude: Number(s.latitude),
+            longitude: Number(s.longitude),
+            description: s.description,
+            lastUpdated: s.lastUpdated || new Date().toISOString()
+          });
+          localStorage.setItem('unitGPSOverrides', JSON.stringify(overrides));
+        }
         const savedOverrides = localStorage.getItem('unitGPSOverrides');
         if (savedOverrides) {
           const overrides: UnitGPSOverride[] = JSON.parse(savedOverrides);
           const unitOverride = overrides.find(override => override.unitId === unitId);
-
           if (unitOverride) {
             setGpsOverride(unitOverride);
             setLatitude(unitOverride.latitude.toString());
@@ -192,12 +267,25 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
           }
         }
 
-        // Load IP configurations
+        // Sync IP config from server -> local, then load
+        if (serverSettings && serverSettings.ipConfig) {
+          const s = serverSettings.ipConfig as UnitIPConfig;
+          const savedIPConfigs = localStorage.getItem('unitIPConfigs');
+          let ipConfigs: UnitIPConfig[] = savedIPConfigs ? JSON.parse(savedIPConfigs) : [];
+          ipConfigs = ipConfigs.filter(c => c.unitId !== unitId);
+          ipConfigs.push({
+            unitId,
+            ipAddress: String(s.ipAddress || ''),
+            port: String(s.port || ''),
+            description: s.description,
+            lastUpdated: s.lastUpdated || new Date().toISOString()
+          });
+          localStorage.setItem('unitIPConfigs', JSON.stringify(ipConfigs));
+        }
         const savedIPConfigs = localStorage.getItem('unitIPConfigs');
         if (savedIPConfigs) {
           const ipConfigs: UnitIPConfig[] = JSON.parse(savedIPConfigs);
           const unitIPConfig = ipConfigs.find(config => config.unitId === unitId);
-
           if (unitIPConfig) {
             setIpConfig(unitIPConfig);
             setIpAddress(unitIPConfig.ipAddress);
@@ -216,12 +304,27 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
           }
         }
 
-        // Load geofences
+        // Sync geofence from server -> local, then load
+        if (serverSettings && serverSettings.geofence) {
+          const s = serverSettings.geofence as UnitGeofence;
+          const savedGeofences = localStorage.getItem('unitGeofences');
+          let geofences: UnitGeofence[] = savedGeofences ? JSON.parse(savedGeofences) : [];
+          geofences = geofences.filter(f => f.unitId !== unitId);
+          geofences.push({
+            unitId,
+            enabled: !!s.enabled,
+            centerLatitude: Number(s.centerLatitude),
+            centerLongitude: Number(s.centerLongitude),
+            radiusYards: Number(s.radiusYards || 100),
+            description: s.description,
+            lastUpdated: s.lastUpdated || new Date().toISOString()
+          });
+          localStorage.setItem('unitGeofences', JSON.stringify(geofences));
+        }
         const savedGeofences = localStorage.getItem('unitGeofences');
         if (savedGeofences) {
           const geofences: UnitGeofence[] = JSON.parse(savedGeofences);
           const unitGeofence = geofences.find(fence => fence.unitId === unitId);
-
           if (unitGeofence) {
             setGeofence(unitGeofence);
             setGeofenceEnabled(unitGeofence.enabled);
@@ -243,19 +346,6 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
           }
         }
 
-        // Load email alerts
-        const savedEmailAlerts = localStorage.getItem('unitEmailAlerts');
-        if (savedEmailAlerts) {
-          const emailAlerts: UnitEmailAlert[] = JSON.parse(savedEmailAlerts);
-          const unitEmailAlert = emailAlerts.find(alert => alert.unitId === unitId);
-
-          if (unitEmailAlert) {
-            setEmailAlert(unitEmailAlert);
-            setEmailEnabled(unitEmailAlert.enabled);
-            setEmailAddress(unitEmailAlert.emailAddress);
-            setThresholdHours(unitEmailAlert.thresholdHours);
-          }
-        }
       } catch (error) {
         console.error('Failed to load unit settings:', error);
       }
@@ -284,19 +374,29 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
         lastUpdated: new Date().toISOString()
       };
 
+      // Persist to Flask
+      let resp = await settingsFetch(`/${encodeURIComponent(unitId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ gpsOverride: newOverride })
+      });
+      if (!resp.ok) {
+        resp = await settingsFetch(`/${encodeURIComponent(unitId)}`, {
+          method: 'PUT',
+          body: JSON.stringify({ gpsOverride: newOverride })
+        });
+      }
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+
+      // Mirror locally
       const savedOverrides = localStorage.getItem('unitGPSOverrides');
       let overrides: UnitGPSOverride[] = savedOverrides ? JSON.parse(savedOverrides) : [];
-      
       overrides = overrides.filter(override => override.unitId !== unitId);
       overrides.push(newOverride);
-      
       localStorage.setItem('unitGPSOverrides', JSON.stringify(overrides));
-      
+
       setGpsOverride(newOverride);
       setSaveStatus('success');
-      
       onGPSOverrideChange?.(enabled ? newOverride : null);
-      
       setTimeout(() => setSaveStatus('idle'), 2000);
     } catch (error) {
       setSaveStatus('error');
@@ -322,19 +422,29 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
         lastUpdated: new Date().toISOString()
       };
 
+      // Persist to Flask
+      let resp = await settingsFetch(`/${encodeURIComponent(unitId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ ipConfig: newIPConfig })
+      });
+      if (!resp.ok) {
+        resp = await settingsFetch(`/${encodeURIComponent(unitId)}`, {
+          method: 'PUT',
+          body: JSON.stringify({ ipConfig: newIPConfig })
+        });
+      }
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+
+      // Mirror locally
       const savedIPConfigs = localStorage.getItem('unitIPConfigs');
       let ipConfigs: UnitIPConfig[] = savedIPConfigs ? JSON.parse(savedIPConfigs) : [];
-      
       ipConfigs = ipConfigs.filter(config => config.unitId !== unitId);
       ipConfigs.push(newIPConfig);
-      
       localStorage.setItem('unitIPConfigs', JSON.stringify(ipConfigs));
-      
+
       setIpConfig(newIPConfig);
       setIpSaveStatus('success');
-      
       onIPConfigChange?.(newIPConfig);
-      
       setTimeout(() => setIpSaveStatus('idle'), 2000);
     } catch (error) {
       setIpSaveStatus('error');
@@ -351,10 +461,23 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
     try {
       const trimmed = nickname.trim();
       // Persist to Flask via proxy
-      const resp = await authenticatedFetch(`/api/external-settings/${encodeURIComponent(unitId)}`, {
+      let resp = await settingsFetch(`/${encodeURIComponent(unitId)}`, {
         method: 'PATCH',
         body: JSON.stringify({ nickname: trimmed || null })
       });
+      if (!resp.ok) {
+        try {
+          const errText = await resp.text();
+          console.error('Nickname save upstream error (PATCH):', errText);
+        } catch {}
+        if (resp.status === 404 || resp.status === 400) {
+          // Try initializing via PUT if PATCH failed (e.g., first write)
+          resp = await settingsFetch(`/${encodeURIComponent(unitId)}`, {
+            method: 'PUT',
+            body: JSON.stringify({ nickname: trimmed || null })
+          });
+        }
+      }
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
 
       // Mirror to localStorage
@@ -378,92 +501,7 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
     }
   };
 
-  const saveEmailAlert = async () => {
-    setEmailSaving(true);
-    setEmailSaveStatus('idle');
 
-    try {
-      // Validate email address if enabled
-      if (emailEnabled && !emailAddress.trim()) {
-        throw new Error('Email address is required when alerts are enabled');
-      }
-
-      // Validate email format if provided
-      if (emailEnabled && emailAddress.trim()) {
-        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-        if (!emailRegex.test(emailAddress.trim())) {
-          throw new Error('Please enter a valid email address');
-        }
-      }
-
-      // Validate threshold hours
-      if (emailEnabled && (thresholdHours < 1 || thresholdHours > 168)) { // 1 hour to 7 days
-        throw new Error('Threshold must be between 1 and 168 hours (7 days)');
-      }
-
-      const newEmailAlert: UnitEmailAlert = {
-        unitId,
-        enabled: emailEnabled,
-        emailAddress: emailAddress.trim(),
-        thresholdHours,
-        lastUpdated: new Date().toISOString()
-      };
-
-      const savedEmailAlerts = localStorage.getItem('unitEmailAlerts');
-      let emailAlerts: UnitEmailAlert[] = savedEmailAlerts ? JSON.parse(savedEmailAlerts) : [];
-
-      const existingIndex = emailAlerts.findIndex(alert => alert.unitId === unitId);
-      if (existingIndex >= 0) {
-        emailAlerts[existingIndex] = newEmailAlert;
-      } else {
-        emailAlerts.push(newEmailAlert);
-      }
-
-      localStorage.setItem('unitEmailAlerts', JSON.stringify(emailAlerts));
-      setEmailAlert(newEmailAlert);
-      setEmailSaveStatus('success');
-      setTimeout(() => setEmailSaveStatus('idle'), 2000);
-    } catch (error) {
-      setEmailSaveStatus('error');
-      setTimeout(() => setEmailSaveStatus('idle'), 3000);
-    } finally {
-      setEmailSaving(false);
-    }
-  };
-
-  const testEmailAlert = async () => {
-    if (!emailAddress.trim()) {
-      setTestEmailStatus('error');
-      setTimeout(() => setTestEmailStatus('idle'), 3000);
-      return;
-    }
-
-    setTestingEmail(true);
-    setTestEmailStatus('idle');
-
-    try {
-      const response = await authenticatedPost('/api/email-alerts/test', {
-        unitId,
-        emailAddress: emailAddress.trim()
-      });
-
-      const result = await handleApiResponse(response);
-
-      if (result.success) {
-        setTestEmailStatus('success');
-      } else {
-        throw new Error(result.error || 'Failed to send test email');
-      }
-
-      setTimeout(() => setTestEmailStatus('idle'), 5000);
-    } catch (error) {
-      console.error('Test email failed:', error);
-      setTestEmailStatus('error');
-      setTimeout(() => setTestEmailStatus('idle'), 5000);
-    } finally {
-      setTestingEmail(false);
-    }
-  };
 
   const saveGeofence = async () => {
     setGeofenceSaving(true);
@@ -487,19 +525,30 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
         lastUpdated: new Date().toISOString()
       };
 
+      // Persist to Flask
+      let resp = await settingsFetch(`/${encodeURIComponent(unitId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ geofence: newGeofence })
+      });
+      if (!resp.ok) {
+        resp = await settingsFetch(`/${encodeURIComponent(unitId)}`, {
+          method: 'PUT',
+          body: JSON.stringify({ geofence: newGeofence })
+        });
+      }
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+
+      // Mirror locally
       const savedGeofences = localStorage.getItem('unitGeofences');
       let geofences: UnitGeofence[] = savedGeofences ? JSON.parse(savedGeofences) : [];
-
       geofences = geofences.filter(fence => fence.unitId !== unitId);
       if (geofenceEnabled) {
         geofences.push(newGeofence);
       }
-
       localStorage.setItem('unitGeofences', JSON.stringify(geofences));
 
       setGeofence(geofenceEnabled ? newGeofence : null);
       setGeofenceSaveStatus('success');
-
       setTimeout(() => setGeofenceSaveStatus('idle'), 2000);
     } catch (error) {
       setGeofenceSaveStatus('error');
@@ -509,30 +558,38 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
     }
   };
 
-  const handleIconUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleIconUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
 
-    // Check file type
     if (!file.type.startsWith('image/')) {
       setIconSaveStatus('error');
       setTimeout(() => setIconSaveStatus('idle'), 3000);
       return;
     }
 
-    // Check file size (max 1MB)
-    if (file.size > 1024 * 1024) {
+    try {
+      // Compress to WebP 128x128 ~<100KB typically
+      const compressed = await compressImage(file, 128, 'image/webp', 0.8);
+      // Hard cap: ~200KB
+      const sizeKB = Math.round((compressed.length * 3) / 4 / 1024);
+      if (sizeKB > 200) {
+        // Try stronger compression
+        const compressed2 = await compressImage(file, 96, 'image/webp', 0.7);
+        const sizeKB2 = Math.round((compressed2.length * 3) / 4 / 1024);
+        if (sizeKB2 > 200) {
+          setIconSaveStatus('error');
+          setTimeout(() => setIconSaveStatus('idle'), 3000);
+          return;
+        }
+        setIconPreview(compressed2);
+      } else {
+        setIconPreview(compressed);
+      }
+    } catch (e) {
       setIconSaveStatus('error');
       setTimeout(() => setIconSaveStatus('idle'), 3000);
-      return;
     }
-
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const dataUrl = e.target?.result as string;
-      setIconPreview(dataUrl);
-    };
-    reader.readAsDataURL(file);
   };
 
   const saveIcon = async () => {
@@ -549,7 +606,7 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
         lastUpdated: new Date().toISOString()
       };
 
-      const resp = await authenticatedFetch(`/api/external-settings/${encodeURIComponent(unitId)}`, {
+      const resp = await settingsFetch(`/${encodeURIComponent(unitId)}`, {
         method: 'PATCH',
         body: JSON.stringify({ unitIcon: newIcon })
       });
@@ -581,7 +638,7 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
     setIconSaveStatus('idle');
 
     try {
-      const resp = await authenticatedFetch(`/api/external-settings/${encodeURIComponent(unitId)}`, {
+      const resp = await settingsFetch(`/${encodeURIComponent(unitId)}`, {
         method: 'PATCH',
         body: JSON.stringify({ unitIcon: null })
       });
@@ -601,6 +658,125 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
       setTimeout(() => setIconSaveStatus('idle'), 3000);
     } finally {
       setIconSaving(false);
+    }
+  };
+
+  const saveAllSettings = async () => {
+    setAllSaving(true);
+    setAllSaveStatus('idle');
+    try {
+      const payload: any = {};
+
+      // Nickname
+      const trimmedNick = nickname.trim();
+      payload.nickname = trimmedNick || null;
+
+      // Icon
+      if (iconPreview) {
+        payload.unitIcon = {
+          unitId,
+          iconDataUrl: iconPreview,
+          fileName: `icon-${unitId}`,
+          lastUpdated: new Date().toISOString()
+        };
+      }
+
+      // GPS override
+      const lat = parseFloat(latitude);
+      const lng = parseFloat(longitude);
+      if (!isNaN(lat) && !isNaN(lng)) {
+        payload.gpsOverride = {
+          unitId,
+          enabled,
+          latitude: lat,
+          longitude: lng,
+          lastUpdated: new Date().toISOString()
+        };
+      }
+
+      // Geofence
+      const cLat = parseFloat(centerLatitude);
+      const cLng = parseFloat(centerLongitude);
+      const rY = parseFloat(radiusYards);
+      if (geofenceEnabled && !isNaN(cLat) && !isNaN(cLng) && !isNaN(rY) && rY > 0) {
+        payload.geofence = {
+          unitId,
+          enabled: geofenceEnabled,
+          centerLatitude: cLat,
+          centerLongitude: cLng,
+          radiusYards: rY,
+          lastUpdated: new Date().toISOString()
+        };
+      }
+
+      // IP config
+      if (ipAddress.trim() && port.trim()) {
+        payload.ipConfig = {
+          unitId,
+          ipAddress: ipAddress.trim(),
+          port: port.trim(),
+          lastUpdated: new Date().toISOString()
+        };
+      }
+
+      // Persist combined
+      let resp = await settingsFetch(`/${encodeURIComponent(unitId)}`, { method: 'PATCH', body: JSON.stringify(payload) });
+      if (!resp.ok) {
+        resp = await settingsFetch(`/${encodeURIComponent(unitId)}`, { method: 'PUT', body: JSON.stringify(payload) });
+      }
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+
+      // Mirror local caches
+      // Nicknames
+      const existingNicks = localStorage.getItem('unitNicknames');
+      let nicknames: UnitNickname[] = existingNicks ? JSON.parse(existingNicks) : [];
+      nicknames = nicknames.filter(n => n.unitId !== unitId);
+      if (trimmedNick) nicknames.push({ unitId, nickname: trimmedNick, lastUpdated: new Date().toISOString() });
+      localStorage.setItem('unitNicknames', JSON.stringify(nicknames));
+
+      // Icons
+      if (payload.unitIcon) {
+        const existingIcons = localStorage.getItem('unitIcons');
+        let icons: UnitIcon[] = existingIcons ? JSON.parse(existingIcons) : [];
+        const iIdx = icons.findIndex(i => i.unitId === unitId);
+        if (iIdx >= 0) icons[iIdx] = payload.unitIcon; else icons.push(payload.unitIcon);
+        localStorage.setItem('unitIcons', JSON.stringify(icons));
+      }
+
+      // GPS override
+      if (payload.gpsOverride) {
+        const savedOverrides = localStorage.getItem('unitGPSOverrides');
+        let overrides: UnitGPSOverride[] = savedOverrides ? JSON.parse(savedOverrides) : [];
+        overrides = overrides.filter(o => o.unitId !== unitId);
+        overrides.push(payload.gpsOverride);
+        localStorage.setItem('unitGPSOverrides', JSON.stringify(overrides));
+      }
+
+      // Geofence
+      if (payload.geofence) {
+        const savedGeofences = localStorage.getItem('unitGeofences');
+        let geofences: UnitGeofence[] = savedGeofences ? JSON.parse(savedGeofences) : [];
+        geofences = geofences.filter(f => f.unitId !== unitId);
+        geofences.push(payload.geofence);
+        localStorage.setItem('unitGeofences', JSON.stringify(geofences));
+      }
+
+      // IP config
+      if (payload.ipConfig) {
+        const savedIPConfigs = localStorage.getItem('unitIPConfigs');
+        let ipConfigs: UnitIPConfig[] = savedIPConfigs ? JSON.parse(savedIPConfigs) : [];
+        ipConfigs = ipConfigs.filter(c => c.unitId !== unitId);
+        ipConfigs.push(payload.ipConfig);
+        localStorage.setItem('unitIPConfigs', JSON.stringify(ipConfigs));
+      }
+
+      setAllSaveStatus('success');
+      setTimeout(() => setAllSaveStatus('idle'), 2000);
+    } catch (e) {
+      setAllSaveStatus('error');
+      setTimeout(() => setAllSaveStatus('idle'), 3000);
+    } finally {
+      setAllSaving(false);
     }
   };
 
@@ -683,6 +859,15 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
       </CardHeader>
       
       <CardContent className="space-y-4">
+        {/* Master Save */}
+        <div className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-800 rounded-lg border">
+          <div className="text-xs text-slate-600 dark:text-slate-300">
+            Apply all settings (nickname, icon, GPS override, geofence, IP) for {unitId}
+          </div>
+          <Button onClick={saveAllSettings} disabled={allSaving} size="sm" className="text-xs">
+            <Save className="w-3 h-3 mr-1" /> {allSaving ? 'Saving...' : 'Save All'}
+          </Button>
+        </div>
         {/* System Nickname Section */}
         <div className="space-y-3">
           <div className="flex items-center space-x-2">
@@ -973,163 +1158,6 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
 
         <Separator />
 
-        {/* Email Alert Section */}
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-2">
-              <Mail className="h-4 w-4" />
-              <Label className="font-medium">Email Alerts</Label>
-              {emailAlert?.enabled && <Badge variant="secondary" className="text-xs">Active</Badge>}
-            </div>
-            <Switch checked={emailEnabled} onCheckedChange={setEmailEnabled} />
-          </div>
-
-          {emailEnabled && (
-            <div className="space-y-3 pl-6 border-l-2 border-muted">
-              <div className="space-y-2">
-                <Label className="text-xs font-medium">Email Address</Label>
-                <Input
-                  type="email"
-                  value={emailAddress}
-                  onChange={(e) => setEmailAddress(e.target.value)}
-                  placeholder="Enter email address"
-                  className="text-sm"
-                />
-                <p className="text-xs text-muted-foreground">
-                  Email address to receive alerts when this unit stops reporting
-                </p>
-              </div>
-
-              <div className="space-y-2">
-                <Label className="text-xs font-medium">Threshold</Label>
-                <Select
-                  value={thresholdHours.toString()}
-                  onValueChange={(value) => setThresholdHours(parseInt(value))}
-                >
-                  <SelectTrigger className="text-sm">
-                    <SelectValue placeholder="Select time threshold" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="1">1 hour</SelectItem>
-                    <SelectItem value="2">2 hours</SelectItem>
-                    <SelectItem value="4">4 hours</SelectItem>
-                    <SelectItem value="6">6 hours</SelectItem>
-                    <SelectItem value="12">12 hours</SelectItem>
-                    <SelectItem value="24">24 hours (1 day)</SelectItem>
-                    <SelectItem value="48">48 hours (2 days)</SelectItem>
-                    <SelectItem value="72">72 hours (3 days)</SelectItem>
-                    <SelectItem value="168">168 hours (7 days)</SelectItem>
-                  </SelectContent>
-                </Select>
-                <p className="text-xs text-muted-foreground">
-                  Send alert if no messages received for this duration
-                </p>
-              </div>
-
-              {/* Current Alert Status */}
-              {emailAlert && (
-                <div className={`p-3 rounded-lg border ${
-                  emailAlert.isCurrentlyAlerting
-                    ? 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800'
-                    : 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800'
-                }`}>
-                  <div className="flex items-start space-x-2">
-                    <div className={`w-2 h-2 rounded-full mt-1 flex-shrink-0 ${
-                      emailAlert.isCurrentlyAlerting ? 'bg-red-500' : 'bg-green-500'
-                    }`} />
-                    <div className="text-xs">
-                      <p className={`font-medium mb-1 ${
-                        emailAlert.isCurrentlyAlerting
-                          ? 'text-red-800 dark:text-red-200'
-                          : 'text-green-800 dark:text-green-200'
-                      }`}>
-                        {emailAlert.isCurrentlyAlerting ? '🚨 Currently Alerting' : '✅ Monitoring Active'}
-                      </p>
-                      <div className={`space-y-1 ${
-                        emailAlert.isCurrentlyAlerting
-                          ? 'text-red-700 dark:text-red-300'
-                          : 'text-green-700 dark:text-green-300'
-                      }`}>
-                        {emailAlert.lastEmailSent && (
-                          <p>Last email: {new Date(emailAlert.lastEmailSent).toLocaleString()}</p>
-                        )}
-                        {emailAlert.isCurrentlyAlerting && (
-                          <p>Alert active - will reset when unit resumes reporting</p>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Spam Prevention Info */}
-              <div className="bg-blue-50 dark:bg-blue-900/20 p-3 rounded-lg border border-blue-200 dark:border-blue-800">
-                <div className="flex items-start space-x-2">
-                  <Mail className="h-3 w-3 text-blue-600 dark:text-blue-400 mt-0.5 flex-shrink-0" />
-                  <div className="text-xs text-blue-800 dark:text-blue-200">
-                    <p className="font-medium mb-1">Spam Prevention Active</p>
-                    <ul className="space-y-1 text-blue-700 dark:text-blue-300">
-                      <li>• Only <strong>one email</strong> sent per outage event</li>
-                      <li>• New email only when unit <strong>resumes reporting</strong> then stops again</li>
-                      <li>• Minimum <strong>24-hour cooldown</strong> between alerts</li>
-                    </ul>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-2">
-                  {emailSaveStatus === 'success' && (
-                    <div className="flex items-center space-x-1 text-green-600 dark:text-green-400">
-                      <CheckCircle className="h-3 w-3" />
-                      <span className="text-xs">Saved</span>
-                    </div>
-                  )}
-                  {emailSaveStatus === 'error' && (
-                    <div className="flex items-center space-x-1 text-red-600 dark:text-red-400">
-                      <AlertTriangle className="h-3 w-3" />
-                      <span className="text-xs">Error</span>
-                    </div>
-                  )}
-                  {testEmailStatus === 'success' && (
-                    <div className="flex items-center space-x-1 text-green-600 dark:text-green-400">
-                      <CheckCircle className="h-3 w-3" />
-                      <span className="text-xs">Test sent</span>
-                    </div>
-                  )}
-                  {testEmailStatus === 'error' && (
-                    <div className="flex items-center space-x-1 text-red-600 dark:text-red-400">
-                      <AlertTriangle className="h-3 w-3" />
-                      <span className="text-xs">Test failed</span>
-                    </div>
-                  )}
-                </div>
-                <div className="flex items-center space-x-2">
-                  <Button
-                    onClick={testEmailAlert}
-                    disabled={testingEmail || !emailAddress.trim()}
-                    variant="outline"
-                    size="sm"
-                    className="text-xs"
-                  >
-                    {testingEmail ? 'Testing...' : 'Test Email'}
-                  </Button>
-                  <Button
-                    onClick={saveEmailAlert}
-                    disabled={emailSaving || (emailEnabled && !emailAddress.trim())}
-                    size="sm"
-                    className="text-xs"
-                  >
-                    {emailSaving ? 'Saving...' : 'Save Alert'}
-                  </Button>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-
-        <Separator />
-
         {/* IP Configuration Section */}
         <div className="space-y-3">
           <div className="flex items-center justify-between">
@@ -1202,14 +1230,14 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
         </div>
 
         {/* Status Messages */}
-        {(saveStatus === 'success' || ipSaveStatus === 'success' || geofenceSaveStatus === 'success' || emailSaveStatus === 'success') && (
+        {(saveStatus === 'success' || ipSaveStatus === 'success' || geofenceSaveStatus === 'success' || allSaveStatus === 'success') && (
           <Alert className="py-2">
             <CheckCircle className="h-3 w-3" />
             <AlertDescription className="text-xs">Settings saved successfully</AlertDescription>
           </Alert>
         )}
 
-        {(saveStatus === 'error' || ipSaveStatus === 'error' || geofenceSaveStatus === 'error' || emailSaveStatus === 'error') && (
+        {(saveStatus === 'error' || ipSaveStatus === 'error' || geofenceSaveStatus === 'error' || allSaveStatus === 'error') && (
           <Alert variant="destructive" className="py-2">
             <AlertTriangle className="h-3 w-3" />
             <AlertDescription className="text-xs">Failed to save settings</AlertDescription>
@@ -1300,110 +1328,4 @@ export const getUnitIcon = (unitId: string): string | null => {
   }
 };
 
-// Helper function to get unit email alert
-export const getUnitEmailAlert = (unitId: string): UnitEmailAlert | null => {
-  try {
-    const savedEmailAlerts = localStorage.getItem('unitEmailAlerts');
-    if (savedEmailAlerts) {
-      const emailAlerts: UnitEmailAlert[] = JSON.parse(savedEmailAlerts);
-      const unitEmailAlert = emailAlerts.find(alert => alert.unitId === unitId);
-      return unitEmailAlert || null;
-    }
-  } catch (error) {
-    console.error('Failed to load unit email alert:', error);
-  }
-  return null;
-};
-
-// Helper function to check if an email alert should be sent (spam prevention)
-const shouldSendEmailAlert = (unitId: string, lastMessageTime: string): boolean => {
-  const alertConfig = getUnitEmailAlert(unitId);
-  if (!alertConfig || !alertConfig.enabled) {
-    return false;
-  }
-
-  const now = Date.now();
-  const lastMessage = new Date(lastMessageTime).getTime();
-  const thresholdMs = alertConfig.thresholdHours * 60 * 60 * 1000;
-  const cooldownMs = 24 * 60 * 60 * 1000; // 24 hour cooldown
-
-  // Check if unit has exceeded the threshold
-  const isOverThreshold = (now - lastMessage) > thresholdMs;
-  if (!isOverThreshold) {
-    return false;
-  }
-
-  // Check if we're already alerting for this outage
-  if (alertConfig.isCurrentlyAlerting) {
-    return false; // Already sent alert for this outage
-  }
-
-  // Check cooldown period since last email
-  if (alertConfig.lastEmailSent) {
-    const lastEmailTime = new Date(alertConfig.lastEmailSent).getTime();
-    const timeSinceLastEmail = now - lastEmailTime;
-    if (timeSinceLastEmail < cooldownMs) {
-      return false; // Still in cooldown period
-    }
-  }
-
-  return true; // OK to send alert
-};
-
-// Helper function to update email alert state when email is sent
-const markEmailAlertSent = (unitId: string, lastMessageTime: string): void => {
-  try {
-    const savedEmailAlerts = localStorage.getItem('unitEmailAlerts');
-    if (!savedEmailAlerts) return;
-
-    const emailAlerts: UnitEmailAlert[] = JSON.parse(savedEmailAlerts);
-    const alertIndex = emailAlerts.findIndex(alert => alert.unitId === unitId);
-
-    if (alertIndex >= 0) {
-      emailAlerts[alertIndex] = {
-        ...emailAlerts[alertIndex],
-        lastEmailSent: new Date().toISOString(),
-        isCurrentlyAlerting: true,
-        lastMessageTimestamp: lastMessageTime,
-        lastUpdated: new Date().toISOString()
-      };
-
-      localStorage.setItem('unitEmailAlerts', JSON.stringify(emailAlerts));
-      console.log(`📧 Marked email alert sent for unit ${unitId}`);
-    }
-  } catch (error) {
-    console.error('Failed to update email alert state:', error);
-  }
-};
-
-// Helper function to reset alert state when unit resumes reporting
-const resetEmailAlertState = (unitId: string, newMessageTime: string): void => {
-  try {
-    const savedEmailAlerts = localStorage.getItem('unitEmailAlerts');
-    if (!savedEmailAlerts) return;
-
-    const emailAlerts: UnitEmailAlert[] = JSON.parse(savedEmailAlerts);
-    const alertIndex = emailAlerts.findIndex(alert => alert.unitId === unitId);
-
-    if (alertIndex >= 0 && emailAlerts[alertIndex].isCurrentlyAlerting) {
-      // Only reset if unit was actually alerting and now has a new message
-      const lastKnownMessage = emailAlerts[alertIndex].lastMessageTimestamp;
-      if (!lastKnownMessage || new Date(newMessageTime) > new Date(lastKnownMessage)) {
-        emailAlerts[alertIndex] = {
-          ...emailAlerts[alertIndex],
-          isCurrentlyAlerting: false,
-          lastMessageTimestamp: newMessageTime,
-          lastUpdated: new Date().toISOString()
-        };
-
-        localStorage.setItem('unitEmailAlerts', JSON.stringify(emailAlerts));
-        console.log(`✅ Reset email alert state for unit ${unitId} - unit resumed reporting`);
-      }
-    }
-  } catch (error) {
-    console.error('Failed to reset email alert state:', error);
-  }
-};
-
-export type { UnitIPConfig, UnitGeofence, UnitIcon, UnitEmailAlert, UnitNickname };
-export { shouldSendEmailAlert, markEmailAlertSent, resetEmailAlertState };
+export type { UnitIPConfig, UnitGeofence, UnitIcon, UnitNickname };

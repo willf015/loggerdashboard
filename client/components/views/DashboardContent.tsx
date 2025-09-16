@@ -323,19 +323,19 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
             {/* Unit ID and Icon */}
             <div className="flex items-center justify-between mb-1">
               <div className="flex items-center space-x-1">
-                {group.id === 'buoys' ? (
-                  <div className="w-4 h-4 rounded-sm overflow-hidden flex-shrink-0">
-                    <img
-                      src="https://cdn.builder.io/api/v1/image/assets%2Fbe3fca700613434a8d4f3b2920dcd7a4%2Fcdaeb2cea0e04b2d934b51e9e7338e2d?format=webp&width=800"
-                      alt={`${unit.id} buoy`}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                ) : customIcon ? (
+                {customIcon ? (
                   <div className="w-4 h-4 rounded-sm overflow-hidden flex-shrink-0">
                     <img
                       src={customIcon}
                       alt={`${unit.id} icon`}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                ) : group.id === 'buoys' ? (
+                  <div className="w-4 h-4 rounded-sm overflow-hidden flex-shrink-0">
+                    <img
+                      src="https://cdn.builder.io/api/v1/image/assets%2Fbe3fca700613434a8d4f3b2920dcd7a4%2Fcdaeb2cea0e04b2d934b51e9e7338e2d?format=webp&width=800"
+                      alt={`${unit.id} buoy`}
                       className="w-full h-full object-cover"
                     />
                   </div>
@@ -489,19 +489,19 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center space-x-3">
               {/* Custom Icon or Default Group Icon */}
-              {group.id === 'buoys' ? (
-                <div className="w-10 h-10 rounded-lg border-2 border-white/50 overflow-hidden flex items-center justify-center bg-white/10 backdrop-blur-sm shadow-sm">
-                  <img
-                    src="https://cdn.builder.io/api/v1/image/assets%2Fbe3fca700613434a8d4f3b2920dcd7a4%2Fcdaeb2cea0e04b2d934b51e9e7338e2d?format=webp&width=800"
-                    alt={`${unit.id} buoy`}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-              ) : customIcon ? (
+              {customIcon ? (
                 <div className="w-10 h-10 rounded-lg border-2 border-white/50 overflow-hidden flex items-center justify-center bg-white/10 backdrop-blur-sm shadow-sm">
                   <img
                     src={customIcon}
                     alt={`${unit.id} icon`}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              ) : group.id === 'buoys' ? (
+                <div className="w-10 h-10 rounded-lg border-2 border-white/50 overflow-hidden flex items-center justify-center bg-white/10 backdrop-blur-sm shadow-sm">
+                  <img
+                    src="https://cdn.builder.io/api/v1/image/assets%2Fbe3fca700613434a8d4f3b2920dcd7a4%2Fcdaeb2cea0e04b2d934b51e9e7338e2d?format=webp&width=800"
+                    alt={`${unit.id} buoy`}
                     className="w-full h-full object-cover"
                   />
                 </div>
@@ -763,6 +763,13 @@ export default function DashboardContent({
         const savedIcons = localStorage.getItem('unitIcons');
         let icons: any[] = savedIcons ? JSON.parse(savedIcons) : [];
         const byId: Record<string, any> = Object.fromEntries(icons.map(i => [i.unitId, i]));
+
+        // Prepare nicknames map
+        const savedNicknames = localStorage.getItem('unitNicknames');
+        let nicknames: Array<{ unitId: string; nickname: string; lastUpdated: string }>
+          = savedNicknames ? JSON.parse(savedNicknames) : [];
+        const nById: Record<string, any> = Object.fromEntries(nicknames.map(n => [n.unitId, n]));
+
         for (const [unitId, settings] of Object.entries(all)) {
           const s: any = settings as any;
           if (s && s.unitIcon && s.unitIcon.iconDataUrl) {
@@ -773,8 +780,49 @@ export default function DashboardContent({
               lastUpdated: s.unitIcon.lastUpdated || new Date().toISOString()
             };
           }
+          if (s && Object.prototype.hasOwnProperty.call(s, 'nickname') && s.nickname) {
+            nById[unitId] = {
+              unitId,
+              nickname: String(s.nickname),
+              lastUpdated: new Date(s.updated_at || Date.now()).toISOString()
+            };
+          }
+
+          // Sync geofence
+          if (s && s.geofence) {
+            try {
+              const savedGeofences = localStorage.getItem('unitGeofences');
+              let geofences: any[] = savedGeofences ? JSON.parse(savedGeofences) : [];
+              geofences = geofences.filter(f => f.unitId !== unitId);
+              geofences.push({ unitId, ...s.geofence, lastUpdated: s.geofence.lastUpdated || new Date().toISOString() });
+              localStorage.setItem('unitGeofences', JSON.stringify(geofences));
+            } catch {}
+          }
+
+          // Sync GPS override
+          if (s && s.gpsOverride) {
+            try {
+              const savedOverrides = localStorage.getItem('unitGPSOverrides');
+              let overrides: any[] = savedOverrides ? JSON.parse(savedOverrides) : [];
+              overrides = overrides.filter((o: any) => o.unitId !== unitId);
+              overrides.push({ unitId, ...s.gpsOverride, lastUpdated: s.gpsOverride.lastUpdated || new Date().toISOString() });
+              localStorage.setItem('unitGPSOverrides', JSON.stringify(overrides));
+            } catch {}
+          }
+
+          // Sync IP config
+          if (s && s.ipConfig) {
+            try {
+              const savedIP = localStorage.getItem('unitIPConfigs');
+              let ips: any[] = savedIP ? JSON.parse(savedIP) : [];
+              ips = ips.filter((c: any) => c.unitId !== unitId);
+              ips.push({ unitId, ...s.ipConfig, lastUpdated: s.ipConfig.lastUpdated || new Date().toISOString() });
+              localStorage.setItem('unitIPConfigs', JSON.stringify(ips));
+            } catch {}
+          }
         }
         localStorage.setItem('unitIcons', JSON.stringify(Object.values(byId)));
+        localStorage.setItem('unitNicknames', JSON.stringify(Object.values(nById)));
       } catch (e) {
         console.warn('Failed to sync external settings:', e);
       }

@@ -10,7 +10,7 @@ import { login, register, me, logout, listUsers, changePassword } from "./routes
 import { oauthLogin, getOAuthTokenInfo, refreshOAuthToken } from "./routes/oauth";
 import { authMiddleware } from "./auth/middleware";
 import { initializeDefaultUser } from "./auth/users";
-import { getAllExternalSettings, getUnitExternalSettings, patchUnitExternalSettings, putUnitExternalSettings, downloadExternalSettings } from "./routes/external-settings";
+import { getAllExternalSettings, getUnitExternalSettings, patchUnitExternalSettings, putUnitExternalSettings, downloadExternalSettings, checkExternalSettingsHealth } from "./routes/external-settings";
 // Admin routes
 import { submitAccountRequest, listAccountRequests, updateAccountRequestStatus, createUserAdmin, getUsersAdmin, updateUserAllowedUnits } from './routes/admin';
 
@@ -30,8 +30,8 @@ export function createServer() {
   // Middleware
   app.use(cors());
   app.use(cookieParser());
-  app.use(express.json());
-  app.use(express.urlencoded({ extended: true }));
+  app.use(express.json({ limit: '5mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '5mb' }));
 
   // Add logging middleware
   app.use((req, res, next) => {
@@ -86,6 +86,8 @@ export function createServer() {
   // External settings proxy (protected)
   app.get("/api/external-settings", authMiddleware, getAllExternalSettings);
   app.get("/api/external-settings/download", authMiddleware, downloadExternalSettings);
+  // Public health endpoint for debugging connectivity to Flask settings
+  app.get("/api/external-settings/health", checkExternalSettingsHealth);
   app.get("/api/external-settings/:unitId", authMiddleware, getUnitExternalSettings);
   app.patch("/api/external-settings/:unitId", authMiddleware, patchUnitExternalSettings);
   app.put("/api/external-settings/:unitId", authMiddleware, putUnitExternalSettings);

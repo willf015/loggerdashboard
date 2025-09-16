@@ -37,7 +37,7 @@ recent_logs: Deque[Dict[str, Any]] = deque(maxlen=MAX_MESSAGES)
 settings_store: Dict[str, Any] = {}
 
 # Thread safety for file I/O
-iolock = threading.Lock()
+iolock = threading.RLock()
 
 # Server statistics
 server_stats = {
@@ -227,25 +227,53 @@ def get_unit_settings(unit_id: str):
         return jsonify({"error": "Not found"}), 404
     return jsonify(data), 200
 
-@app.route('/settings/<unit_id>', methods=['PUT', 'PATCH'])
+@app.route('/settings/<unit_id>', methods=['PUT', 'PATCH', 'POST'])
 def upsert_unit_settings(unit_id: str):
     try:
-        incoming = request.get_json(force=True) or {}
+        # Be tolerant to various payload shapes
+        incoming = None
+        try:
+            incoming = request.get_json(force=True, silent=True)
+        except Exception:
+            incoming = None
+        if incoming is None:
+            # Try to parse raw data as JSON string
+            try:
+                raw = request.get_data(as_text=True)
+                incoming = json.loads(raw) if raw else {}
+            except Exception:
+                incoming = {}
         if not isinstance(incoming, dict):
-            return jsonify({"error": "Invalid payload"}), 400
+            # Wrap non-dict payloads
+            incoming = {"value": incoming}
+
+        # Normalize some known fields
+        if 'nickname' in incoming and incoming['nickname'] is not None:
+            # Ensure nickname is a trimmed string
+            incoming['nickname'] = str(incoming['nickname']).strip()
+            if incoming['nickname'] == '':
+                incoming['nickname'] = None
+
         now_iso = datetime.now(timezone.utc).isoformat()
         with iolock:
-            existing = settings_store.get(unit_id) or {}
+            existing = settings_store.get(unit_id) if isinstance(settings_store.get(unit_id), dict) else {}
             if request.method == 'PUT':
-                merged = incoming
+                merged = dict(incoming)
             else:
                 merged = {**existing, **incoming}
+
             created_at = existing.get('created_at') if isinstance(existing, dict) else None
-            version = existing.get('version') if isinstance(existing, dict) else 0
+            version_val = existing.get('version') if isinstance(existing, dict) else 0
+            try:
+                version_num = int(version_val) if version_val is not None else 0
+            except Exception:
+                version_num = 0
+
             merged['id'] = unit_id
             merged['created_at'] = created_at or now_iso
             merged['updated_at'] = now_iso
-            merged['version'] = int(version) + 1
+            merged['version'] = version_num + 1
+
             settings_store[unit_id] = merged
             write_settings_to_disk_atomic(settings_store)
         return jsonify(merged), 200
