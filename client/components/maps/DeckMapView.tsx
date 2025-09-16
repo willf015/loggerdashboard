@@ -30,7 +30,7 @@ export default function DeckMapView({ unitsGPSData, center }: { unitsGPSData: Un
   const mapCenter = center ?? [32.7767, -79.9311];
 
   return (
-    <div className="w-full h-[600px] md:h-[720px] relative">
+    <div className="w-full h-[60vh] md:h-[calc(100vh-180px)] relative">
       <MapContainer center={mapCenter} zoom={11} style={{ height: '100%', width: '100%' }}>
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'

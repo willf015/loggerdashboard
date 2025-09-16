@@ -1357,7 +1357,7 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
       <Card>
         <CardHeader />
         <CardContent>
-          <div className="h-[60vh] md:h-[600px] w-full rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 relative flex">
+          <div className="h-[60vh] md:h-[calc(100vh-180px)] w-full rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 relative flex">
 
             {/* Left interactive panel (over map) */}
             <Card className="hidden md:flex w-72 flex-shrink-0 flex-col h-full rounded-lg shadow-lg border border-slate-200 dark:border-slate-700">
