@@ -1,15 +1,16 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertCircle, Database, RefreshCw, Settings, Cog, Map as MapIcon, Moon, Sun, X, FileText, Grid3X3, Grid2X2 } from "lucide-react";
+import { AlertCircle, Database, RefreshCw, Settings, Cog, Map as MapIcon, Moon, Sun, X, FileText, Grid3X3, Grid2X2, Link as LinkIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import MenuButton from '@/components/ui/MenuButton';
 import { useDarkModeContext } from '@/contexts/DarkModeContext';
 import { UserMenu } from '@/components/auth/UserMenu';
-import { authenticatedGet } from '@/lib/api';
+import { authenticatedGet, authenticatedPost } from '@/lib/api';
 import SystemConfigContent from '@/components/views/SystemConfigContent';
 import DashboardContent from '@/components/views/DashboardContent';
 import UserManagementContent from '@/components/views/UserManagementContent';
 import { useAuth } from '@/hooks/useAuth';
+import { useToast } from '@/hooks/use-toast';
 import { DashboardConfig, DEFAULT_DASHBOARD_CONFIG } from '@/types/dashboard-config';
 
 
@@ -122,6 +123,9 @@ export default function Index() {
   const { user } = useAuth();
   const isAdmin = user?.username === 'tide' || user?.username === 'admin';
   const [externalHealth, setExternalHealth] = useState<{status: 'healthy'|'unhealthy'|'unknown'; latencyMs?: number; lastChecked?: Date; message?: string}>({status: 'unknown'});
+  const [ipChecking, setIpChecking] = useState(false);
+  const [pingRefreshSignal, setPingRefreshSignal] = useState(0);
+  const { toast } = useToast();
 
   // Load dashboard configuration from localStorage on mount
   useEffect(() => {
@@ -732,18 +736,52 @@ export default function Index() {
             </Button>
           </div>
 
-          {/* Compressed View Toggle (only show on dashboard) - hidden on mobile */}
-          <div className="hidden md:block">
+          {/* Compressed View Toggle + IP Check (dashboard only) */}
+          <div className="hidden md:flex items-center space-x-2">
           {activeView === 'dashboard' && (
-            <Button
-              onClick={() => setIsCompressedView(!isCompressedView)}
-              variant={isCompressedView ? "default" : "outline"}
-              size="sm"
-              className="flex items-center space-x-2"
-            >
-              {isCompressedView ? <Grid2X2 className="w-4 h-4" /> : <Grid3X3 className="w-4 h-4" />}
-              <span>{isCompressedView ? 'Compact' : 'Detailed'}</span>
-            </Button>
+            <>
+              <Button
+                onClick={() => setIsCompressedView(!isCompressedView)}
+                variant={isCompressedView ? "default" : "outline"}
+                size="sm"
+                className="flex items-center space-x-2"
+              >
+                {isCompressedView ? <Grid2X2 className="w-4 h-4" /> : <Grid3X3 className="w-4 h-4" />}
+                <span>{isCompressedView ? 'Compact' : 'Detailed'}</span>
+              </Button>
+              <Button
+                onClick={async () => {
+                  try {
+                    setIpChecking(true);
+                    const resp = await authenticatedPost('/api/unit-ping/run');
+                    if (!resp.ok) {
+                      const msg = await resp.text().catch(() => resp.statusText);
+                      toast({ title: 'IP check failed', description: msg });
+                    } else {
+                      const data = await resp.json().catch(() => ({}));
+                      const values = Object.values<any>(data || {});
+                      const online = values.filter((v) => v?.status === 'online').length;
+                      const offline = values.filter((v) => v?.status === 'offline').length;
+                      const unknown = values.filter((v) => v?.status === 'unknown').length;
+                      toast({ title: 'IP check complete', description: `${online} online, ${offline} offline${unknown ? `, ${unknown} unknown` : ''}` });
+                      setPingRefreshSignal((s) => s + 1);
+                    }
+                  } catch (e) {
+                    toast({ title: 'IP check error', description: e instanceof Error ? e.message : String(e) });
+                  } finally {
+                    setIpChecking(false);
+                  }
+                }}
+                variant="outline"
+                size="sm"
+                disabled={ipChecking}
+                className="flex items-center space-x-2"
+                title="Ping all units with saved IPs"
+              >
+                <LinkIcon className="w-4 h-4" />
+                <span>IP Check</span>
+              </Button>
+            </>
           )}
           </div>
 
@@ -780,6 +818,7 @@ export default function Index() {
               mobileGridCols={mobileGridCols}
               onUnitClick={handleUnitClick}
               onRetry={retryConnection}
+              pingRefreshSignal={pingRefreshSignal}
             />
           )}
 

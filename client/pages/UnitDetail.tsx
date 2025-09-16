@@ -7,11 +7,11 @@ import { IntelligentSearch } from "@/components/ui/intelligent-search";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceArea } from 'recharts';
-import { MapContainer, TileLayer, Marker, Popup, Polyline } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Popup, Polyline, Circle, Tooltip as LeafletTooltip } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useDarkModeContext } from '@/contexts/DarkModeContext';
-import { UnitSystemSettings, UnitIPConfig } from '@/components/unit/UnitSystemSettings';
+import { UnitSystemSettings, UnitIPConfig, getUnitGeofence } from '@/components/unit/UnitSystemSettings';
 import { DashboardConfig, DEFAULT_DASHBOARD_CONFIG, calculateBatteryPercentage } from '@/types/dashboard-config';
 import { LogEntry as ImportedLogEntry, SearchQuery } from '@/lib/log-search';
 import { authenticatedGet, handleApiResponse } from '@/lib/api';
@@ -1464,6 +1464,28 @@ export default function UnitDetail() {
                                 </Popup>
                               </Marker>
                             )}
+
+                            {/* Geofence overlay */}
+                            {(() => {
+                              try {
+                                const gf = getUnitGeofence(unitId);
+                                if (!gf || !gf.enabled) return null;
+                                const radiusMeters = Number(gf.radiusYards) * 0.9144;
+                                return (
+                                  <Circle
+                                    center={[gf.centerLatitude, gf.centerLongitude]}
+                                    radius={radiusMeters}
+                                    pathOptions={{ color: '#f59e0b', weight: 2, opacity: 0.9 }}
+                                  >
+                                    <LeafletTooltip permanent direction="right" offset={[12,0]}>
+                                      <div className="text-xs">
+                                        Geofence: {Math.round(gf.radiusYards)} yd
+                                      </div>
+                                    </LeafletTooltip>
+                                  </Circle>
+                                );
+                              } catch { return null; }
+                            })()}
                           </MapContainer>
                         </div>
                       </CardContent>

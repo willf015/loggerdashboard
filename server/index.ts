@@ -11,6 +11,8 @@ import { oauthLogin, getOAuthTokenInfo, refreshOAuthToken } from "./routes/oauth
 import { authMiddleware } from "./auth/middleware";
 import { initializeDefaultUser } from "./auth/users";
 import { getAllExternalSettings, getUnitExternalSettings, patchUnitExternalSettings, putUnitExternalSettings, downloadExternalSettings, checkExternalSettingsHealth } from "./routes/external-settings";
+import { getUnitPingStatus, runUnitPingNow } from './routes/pinger';
+import { startPinger } from './services/pinger';
 // Admin routes
 import { submitAccountRequest, listAccountRequests, updateAccountRequestStatus, createUserAdmin, getUsersAdmin, updateUserAllowedUnits } from './routes/admin';
 
@@ -91,6 +93,13 @@ export function createServer() {
   app.get("/api/external-settings/:unitId", authMiddleware, getUnitExternalSettings);
   app.patch("/api/external-settings/:unitId", authMiddleware, patchUnitExternalSettings);
   app.put("/api/external-settings/:unitId", authMiddleware, putUnitExternalSettings);
+
+  // Unit IP ping status endpoints (protected)
+  app.get('/api/unit-ping/status', getUnitPingStatus);
+  app.post('/api/unit-ping/run', authMiddleware, runUnitPingNow);
+
+  // Start background pinger
+  startPinger();
 
   return app;
 }

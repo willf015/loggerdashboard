@@ -31,10 +31,14 @@ export const authenticatedFetch = async (
 
   // Build headers from options.headers (which may be HeadersInit)
   const incomingHeaders = options.headers || {};
+  const silent = typeof incomingHeaders === 'object' && (incomingHeaders as any)['X-Silent'] === '1';
+  // Build headers excluding X-Silent control header
   const headers: Record<string, string> = {
     'Accept': 'application/json',
     'Content-Type': 'application/json',
-    ...(typeof incomingHeaders === 'object' ? (incomingHeaders as Record<string, string>) : {}),
+    ...(typeof incomingHeaders === 'object'
+      ? Object.fromEntries(Object.entries(incomingHeaders as Record<string, string>).filter(([k]) => k !== 'X-Silent'))
+      : {}),
   };
 
   if (token) {
@@ -69,7 +73,9 @@ export const authenticatedFetch = async (
       message = String(err);
     }
 
-    console.error('authenticatedFetch network error for', url, message, err);
+    if (!(silent)) {
+      console.error('authenticatedFetch network error for', url, message, err);
+    }
 
     // If this looks like a relative path, attempt a fallback using window.location.origin
     if (typeof window !== 'undefined' && typeof url === 'string' && url.startsWith('/')) {

@@ -1,6 +1,6 @@
 import type { RequestHandler } from "express";
 
-function getSettingsBaseUrl(): string {
+export function getSettingsBaseUrl(): string {
   const explicit = process.env.EXTERNAL_SETTINGS_BASE_URL;
   if (explicit) return explicit.replace(/\/$/, '');
 

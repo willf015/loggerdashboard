@@ -25,6 +25,7 @@ interface DashboardContentProps {
   mobileGridCols?: number; // controls columns on small screens (mobile zoom)
   onUnitClick?: (unitId: string) => void;
   onRetry?: () => void;
+  pingRefreshSignal?: number;
 }
 
 
@@ -207,9 +208,10 @@ interface UnitCardProps {
   onUnitClick?: (unitId: string) => void;
   hasActiveAlert?: boolean;
   alertAge?: number | null;
+  pingStatuses?: Record<string, { status: 'online' | 'offline' | 'unknown'; lastChecked: string | null; latencyMs?: number | null }>;
 }
 
-function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnitClick, hasActiveAlert = false, alertAge }: UnitCardProps) {
+function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnitClick, hasActiveAlert = false, alertAge, pingStatuses }: UnitCardProps) {
   // Calculate time difference for status colors only
   const timeDiffMs = Date.now() - new Date(unit.lastServerTime).getTime();
 
@@ -277,9 +279,11 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
   const yellowThresholdMs = (dashboardConfig.activityTimeoutConfig?.yellowThresholdMinutes || 15) * 60 * 1000;
   const redThresholdMs = (dashboardConfig.activityTimeoutConfig?.redThresholdMinutes || 30) * 60 * 1000;
 
-  // Determine status color based on configurable time thresholds
+  // Determine status color based on configurable time thresholds, orange if geofence breached
   let statusColor = 'text-green-600 dark:text-green-400'; // Recent
-  if (timeDiffMs >= yellowThresholdMs && timeDiffMs < redThresholdMs) {
+  if (geofenceStatus === 'outside') {
+    statusColor = 'text-orange-600 dark:text-orange-400';
+  } else if (timeDiffMs >= yellowThresholdMs && timeDiffMs < redThresholdMs) {
     statusColor = 'text-amber-600 dark:text-amber-400'; // Warning
   } else if (timeDiffMs >= redThresholdMs) {
     statusColor = 'text-red-600 dark:text-red-400'; // Inactive
@@ -352,13 +356,14 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
                 </span>
               </div>
 
-              {/* Status dot */}
-              <div
-                className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${
-                  timeDiffMs < yellowThresholdMs ? 'bg-green-500' :
-                  timeDiffMs < redThresholdMs ? 'bg-amber-500' : 'bg-red-500'
-                }`}
-              />
+              {/* Status dot (IP connectivity if available, else geofence/activity) */}
+              {(() => {
+                const ps = pingStatuses?.[unit.id];
+                const baseCls = geofenceStatus === 'outside' ? 'bg-orange-500' : (timeDiffMs < yellowThresholdMs ? 'bg-green-500' : timeDiffMs < redThresholdMs ? 'bg-amber-500' : 'bg-red-500');
+                const cls = ps ? (ps.status === 'online' ? 'bg-green-500' : ps.status === 'offline' ? 'bg-red-500' : baseCls) : baseCls;
+                const title = geofenceStatus === 'outside' ? 'Outside Geofence' : (ps ? (ps.status === 'online' ? `IP reachable${ps.latencyMs ? ` (${ps.latencyMs}ms)` : ''}` : 'IP unreachable') : 'Status based on last report');
+                return <div className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${cls}`} title={title} />;
+              })()}
             </div>
 
             {/* Combined GPS Status and Coordinates */}
@@ -464,11 +469,14 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
         <div
           className="absolute top-0 left-0 right-0 h-1"
           style={{
-            background: timeDiffMs < yellowThresholdMs ?
-              'linear-gradient(90deg, #10b981 0%, #34d399 100%)' :
-              timeDiffMs < redThresholdMs ?
-              'linear-gradient(90deg, #f59e0b 0%, #fbbf24 100%)' :
-              'linear-gradient(90deg, #ef4444 0%, #f87171 100%)'
+            background: geofenceStatus === 'outside' ?
+              'linear-gradient(90deg, #f59e0b 0%, #fbbf24 100%)' : (
+                timeDiffMs < yellowThresholdMs ?
+                'linear-gradient(90deg, #10b981 0%, #34d399 100%)' :
+                timeDiffMs < redThresholdMs ?
+                'linear-gradient(90deg, #f59e0b 0%, #fbbf24 100%)' :
+                'linear-gradient(90deg, #ef4444 0%, #f87171 100%)'
+              )
           }}
         />
 
@@ -526,14 +534,15 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
               </div>
             </div>
 
-            {/* Smaller status dot */}
+            {/* Smaller status dot (orange if geofence breached) */}
             <div className="flex items-center space-x-1">
-              <div
-                className={`w-2 h-2 rounded-full ${
-                  timeDiffMs < yellowThresholdMs ? 'bg-green-500 animate-pulse' :
-                  timeDiffMs < redThresholdMs ? 'bg-amber-500' : 'bg-red-500'
-                }`}
-              />
+              {(() => {
+                const ps = pingStatuses?.[unit.id];
+                const baseCls = geofenceStatus === 'outside' ? 'bg-orange-500' : (timeDiffMs < yellowThresholdMs ? 'bg-green-500 animate-pulse' : timeDiffMs < redThresholdMs ? 'bg-amber-500' : 'bg-red-500');
+                const cls = ps ? (ps.status === 'online' ? 'bg-green-500' : ps.status === 'offline' ? 'bg-red-500' : baseCls) : baseCls;
+                const title = geofenceStatus === 'outside' ? 'Outside Geofence' : (ps ? (ps.status === 'online' ? `IP reachable${ps.latencyMs ? ` (${ps.latencyMs}ms)` : ''}` : 'IP unreachable') : 'Status based on last report');
+                return <div className={`w-2 h-2 rounded-full ${cls}`} title={title} />;
+              })()}
             </div>
           </div>
 
@@ -544,7 +553,7 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
               <div className="flex items-center space-x-2">
                 <Clock className={`w-4 h-4 ${statusColor}`} />
                 <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                  Last Report
+                  {geofenceStatus === 'outside' ? 'Geofence Alert' : 'Last Report'}
                 </span>
               </div>
               <span className={`text-xs font-bold ${statusColor}`}>
@@ -661,9 +670,10 @@ interface UnitSectionProps {
     hasActiveAlert: (unitId: string) => boolean;
     getAlertAge: (unitId: string) => number | null;
   };
+  pingStatuses?: Record<string, { status: 'online' | 'offline' | 'unknown'; lastChecked: string | null; latencyMs?: number | null }>;
 }
 
-function UnitSection({ group, units, dashboardConfig, logs, isCompressedView, mobileGridCols, onUnitClick, messageAlerts }: UnitSectionProps) {
+function UnitSection({ group, units, dashboardConfig, logs, isCompressedView, mobileGridCols, onUnitClick, messageAlerts, pingStatuses }: UnitSectionProps) {
   if (units.length === 0 || !group.enabled) return null;
 
   // Grid classes for different views
@@ -731,6 +741,7 @@ function UnitSection({ group, units, dashboardConfig, logs, isCompressedView, mo
                 onUnitClick={onUnitClick}
                 hasActiveAlert={messageAlerts.hasActiveAlert(unit.id)}
                 alertAge={messageAlerts.getAlertAge(unit.id)}
+                pingStatuses={pingStatuses}
               />
             ))}
         </div>
@@ -747,10 +758,51 @@ export default function DashboardContent({
   isCompressedView,
   mobileGridCols,
   onUnitClick,
-  onRetry
+  onRetry,
+  pingRefreshSignal
 }: DashboardContentProps) {
   // Use message alert hook to track new messages
   const messageAlerts = useMessageAlert(reportedUnits);
+
+  // Poll IP ping statuses
+  const [pingStatuses, setPingStatuses] = useState<Record<string, { status: 'online' | 'offline' | 'unknown'; lastChecked: string | null; latencyMs?: number | null }>>({});
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const resp = await authenticatedGet('/api/unit-ping/status', { headers: { 'X-Silent': '1' } });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (!cancelled && data && typeof data === 'object') {
+          const simplified: Record<string, { status: 'online' | 'offline' | 'unknown'; lastChecked: string | null; latencyMs?: number | null }> = {};
+          Object.entries<any>(data).forEach(([id, v]) => {
+            simplified[id] = { status: v.status, lastChecked: v.lastChecked || null, latencyMs: v.latencyMs ?? null };
+          });
+          setPingStatuses(simplified);
+        }
+      } catch {}
+    };
+    load();
+    const interval = setInterval(load, 60000);
+    return () => { cancelled = true; clearInterval(interval); };
+  }, []);
+
+  // Immediate refresh when signal changes (e.g., user clicks IP Check)
+  useEffect(() => {
+    if (pingRefreshSignal == null) return;
+    (async () => {
+      try {
+        const resp = await authenticatedGet('/api/unit-ping/status', { headers: { 'X-Silent': '1' } });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        const simplified: Record<string, { status: 'online' | 'offline' | 'unknown'; lastChecked: string | null; latencyMs?: number | null }> = {};
+        Object.entries<any>(data).forEach(([id, v]) => {
+          simplified[id] = { status: v.status, lastChecked: v.lastChecked || null, latencyMs: v.latencyMs ?? null };
+        });
+        setPingStatuses(simplified);
+      } catch {}
+    })();
+  }, [pingRefreshSignal]);
 
   // On mount, sync shared settings (icons) from server into local cache so getUnitIcon works without async
   useEffect(() => {
@@ -944,6 +996,7 @@ export default function DashboardContent({
                 mobileGridCols={mobileGridCols}
                 onUnitClick={onUnitClick}
                 messageAlerts={messageAlerts}
+                pingStatuses={pingStatuses}
               />
             ))}
 
@@ -977,6 +1030,7 @@ export default function DashboardContent({
               mobileGridCols={mobileGridCols}
               onUnitClick={onUnitClick}
               messageAlerts={messageAlerts}
+              pingStatuses={pingStatuses}
             />
           )}
         </div>
