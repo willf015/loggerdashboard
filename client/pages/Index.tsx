@@ -613,9 +613,11 @@ export default function Index() {
         {/* Sidebar Header */}
         <div className="p-4 border-b border-slate-200/60 dark:border-slate-700/60">
           <div className="flex items-center space-x-3">
-            <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center flex-shrink-0">
-              <Database className="w-5 h-5 text-white" />
-            </div>
+            <img
+              src="https://cdn.builder.io/api/v1/image/assets%2Fbe3fca700613434a8d4f3b2920dcd7a4%2F2ee936fe9bd1446b988f19a386a853f9?format=webp&width=800"
+              alt="CHS TIDE logo"
+              className="w-8 h-8 rounded-full ring-1 ring-slate-200 dark:ring-slate-700 object-cover flex-shrink-0"
+            />
             <div className="opacity-0 group-hover:opacity-100 transition-opacity duration-300 overflow-hidden">
               <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">TIDE Dashboard</h1>
               <p className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">Real-time monitoring</p>

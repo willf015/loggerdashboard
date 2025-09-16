@@ -1295,13 +1295,13 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
   }
 
   return (
-    <div className="space-y-6 overflow-x-hidden">
+    <div className="space-y-4 md:space-y-3 overflow-x-hidden">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pt-2 pb-2">
         <div className="flex items-center space-x-3">
           {showBack && (
             <Link to="/">
-              <Button variant="outline" size="sm" className="flex items-center space-x-2">
+              <Button variant="ghost" size="sm" className="flex items-center space-x-2">
                 <ArrowLeft className="w-4 h-4" />
                 <span>Back</span>
               </Button>
@@ -1309,8 +1309,17 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
           )}
 
           <div className="hidden md:block">
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">GPS Map View</h1>
-            <p className="text-slate-600 dark:text-slate-400 mt-1">Real-time GPS tracking of all units</p>
+            <div className="flex items-center space-x-3">
+              <img
+                src="https://cdn.builder.io/api/v1/image/assets%2Fbe3fca700613434a8d4f3b2920dcd7a4%2F2ee936fe9bd1446b988f19a386a853f9?format=webp&width=800"
+                alt="CHS TIDE logo"
+                className="w-8 h-8 rounded-full ring-1 ring-slate-200 dark:ring-slate-700 object-cover"
+              />
+              <div>
+                <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">CHS TIDE</h1>
+                <p className="text-slate-600 dark:text-slate-400 mt-1">Real time monitoring of all units and LOS networking.</p>
+              </div>
+            </div>
           </div>
         </div>
         
@@ -1354,13 +1363,13 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
       )}
 
       {/* Map */}
-      <Card>
-        <CardHeader />
-        <CardContent>
-          <div className="h-[60vh] md:h-[calc(100vh-180px)] w-full rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 relative flex">
+      <Card className="border-0 shadow-none bg-transparent">
+        <CardHeader className="hidden p-0" />
+        <CardContent className="p-0">
+          <div className="h-[65vh] md:h-[calc(100vh-112px)] lg:h-[calc(100vh-96px)] w-full rounded-xl overflow-hidden ring-1 ring-slate-200 dark:ring-slate-700 relative flex">
 
             {/* Left interactive panel (over map) */}
-            <Card className="hidden md:flex w-72 flex-shrink-0 flex-col h-full rounded-lg shadow-lg border border-slate-200 dark:border-slate-700">
+            <Card className="hidden md:flex w-72 flex-shrink-0 flex-col h-full rounded-xl shadow-md ring-1 ring-slate-200 dark:ring-slate-700 bg-white/80 dark:bg-slate-900/70 backdrop-blur">
               <CardHeader className="p-3">
                 <div className="flex items-center justify-between">
                   <div className="text-sm font-semibold">Sensor Parameters</div>
