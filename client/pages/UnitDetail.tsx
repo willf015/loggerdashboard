@@ -366,7 +366,7 @@ export default function UnitDetail() {
 
   // Voltage chart filters
   const [voltageYMin, setVoltageYMin] = useState(10);
-  const [voltageYMax, setVoltageYMax] = useState(14);
+  const [voltageYMax, setVoltageYMax] = useState(15);
   const [voltageDaysBack, setVoltageDaysBack] = useState(7);
 
   // Dashboard configuration for battery calculations

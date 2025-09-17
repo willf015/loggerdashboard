@@ -7,6 +7,9 @@ RUN apk add --no-cache bash curl
 # Set working directory
 WORKDIR /app
 
+#RUN addgroup -g 1001 -S nodejs && \
+#    adduser -S nextjs -u 1001
+
 # Copy package files
 COPY package*.json ./
 #COPY oauth-server/package*.json ./oauth-server/
@@ -18,13 +21,12 @@ RUN npm install
 
 # Copy source code
 COPY . .
+# TODO copy as group?
 
 # Create non-root user for development
-RUN addgroup -g 1001 -S nodejs && \
-    adduser -S nextjs -u 1001 && \
-    chown -R nextjs:nodejs /app
 
-USER nextjs
+#    chown -R nextjs:nodejs /app
+#USER nextjs
 
 # Expose ports
 EXPOSE 8080 8090
