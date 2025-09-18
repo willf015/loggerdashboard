@@ -558,6 +558,40 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
     }
   };
 
+  const disableGeofence = async () => {
+    setGeofenceSaving(true);
+    setGeofenceSaveStatus('idle');
+    try {
+      const payload = { geofence: { unitId, enabled: false, lastUpdated: new Date().toISOString() } };
+      let resp = await settingsFetch(`/${encodeURIComponent(unitId)}`, { method: 'PATCH', body: JSON.stringify(payload) });
+      if (!resp.ok) {
+        resp = await settingsFetch(`/${encodeURIComponent(unitId)}`, { method: 'PUT', body: JSON.stringify(payload) });
+      }
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+
+      const savedGeofences = localStorage.getItem('unitGeofences');
+      let geofences: UnitGeofence[] = savedGeofences ? JSON.parse(savedGeofences) : [];
+      geofences = geofences.filter(f => f.unitId !== unitId);
+      localStorage.setItem('unitGeofences', JSON.stringify(geofences));
+
+      setGeofence(null);
+      setGeofenceSaveStatus('success');
+      setTimeout(() => setGeofenceSaveStatus('idle'), 2000);
+    } catch (e) {
+      setGeofenceSaveStatus('error');
+      setTimeout(() => setGeofenceSaveStatus('idle'), 3000);
+    } finally {
+      setGeofenceSaving(false);
+    }
+  };
+
+  const handleGeofenceToggle = (val: boolean) => {
+    setGeofenceEnabled(val);
+    if (!val) {
+      disableGeofence();
+    }
+  };
+
   const handleIconUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -707,6 +741,12 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
           radiusYards: rY,
           lastUpdated: new Date().toISOString()
         };
+      } else {
+        payload.geofence = {
+          unitId,
+          enabled: false,
+          lastUpdated: new Date().toISOString()
+        };
       }
 
       // IP config
@@ -757,7 +797,9 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
         const savedGeofences = localStorage.getItem('unitGeofences');
         let geofences: UnitGeofence[] = savedGeofences ? JSON.parse(savedGeofences) : [];
         geofences = geofences.filter(f => f.unitId !== unitId);
-        geofences.push(payload.geofence);
+        if ((payload.geofence as any).enabled) {
+          geofences.push(payload.geofence as UnitGeofence);
+        }
         localStorage.setItem('unitGeofences', JSON.stringify(geofences));
       }
 
@@ -1070,7 +1112,7 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
               <Label className="font-medium">Geofence</Label>
               {geofence?.enabled && <Badge variant="destructive" className="text-xs">Active</Badge>}
             </div>
-            <Switch checked={geofenceEnabled} onCheckedChange={setGeofenceEnabled} />
+            <Switch checked={geofenceEnabled} onCheckedChange={handleGeofenceToggle} />
           </div>
 
           {geofenceEnabled && (

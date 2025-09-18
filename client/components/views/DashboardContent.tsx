@@ -359,9 +359,15 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
               {/* Status dot (IP connectivity if available, else geofence/activity) */}
               {(() => {
                 const ps = pingStatuses?.[unit.id];
-                const baseCls = geofenceStatus === 'outside' ? 'bg-orange-500' : (timeDiffMs < yellowThresholdMs ? 'bg-green-500' : timeDiffMs < redThresholdMs ? 'bg-amber-500' : 'bg-red-500');
-                const cls = ps ? (ps.status === 'online' ? 'bg-green-500' : ps.status === 'offline' ? 'bg-red-500' : baseCls) : baseCls;
-                const title = geofenceStatus === 'outside' ? 'Outside Geofence' : (ps ? (ps.status === 'online' ? `IP reachable${ps.latencyMs ? ` (${ps.latencyMs}ms)` : ''}` : 'IP unreachable') : 'Status based on last report');
+                let cls = 'bg-red-500';
+                let title = 'IP unreachable';
+                if (ps?.status === 'online') {
+                  cls = 'bg-green-500';
+                  title = `IP reachable${ps.latencyMs ? ` (${ps.latencyMs}ms)` : ''}`;
+                } else if (geofenceStatus === 'outside') {
+                  cls = 'bg-orange-500';
+                  title = 'Outside Geofence';
+                }
                 return <div className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${cls}`} title={title} />;
               })()}
             </div>
@@ -538,9 +544,15 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
             <div className="flex items-center space-x-1">
               {(() => {
                 const ps = pingStatuses?.[unit.id];
-                const baseCls = geofenceStatus === 'outside' ? 'bg-orange-500' : (timeDiffMs < yellowThresholdMs ? 'bg-green-500 animate-pulse' : timeDiffMs < redThresholdMs ? 'bg-amber-500' : 'bg-red-500');
-                const cls = ps ? (ps.status === 'online' ? 'bg-green-500' : ps.status === 'offline' ? 'bg-red-500' : baseCls) : baseCls;
-                const title = geofenceStatus === 'outside' ? 'Outside Geofence' : (ps ? (ps.status === 'online' ? `IP reachable${ps.latencyMs ? ` (${ps.latencyMs}ms)` : ''}` : 'IP unreachable') : 'Status based on last report');
+                let cls = 'bg-red-500';
+                let title = 'IP unreachable';
+                if (ps?.status === 'online') {
+                  cls = 'bg-green-500';
+                  title = `IP reachable${ps.latencyMs ? ` (${ps.latencyMs}ms)` : ''}`;
+                } else if (geofenceStatus === 'outside') {
+                  cls = 'bg-orange-500';
+                  title = 'Outside Geofence';
+                }
                 return <div className={`w-2 h-2 rounded-full ${cls}`} title={title} />;
               })()}
             </div>
