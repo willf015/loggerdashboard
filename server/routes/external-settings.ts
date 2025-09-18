@@ -2,7 +2,11 @@ import type { RequestHandler } from "express";
 
 export function getSettingsBaseUrl(): string {
   const explicit = process.env.EXTERNAL_SETTINGS_BASE_URL;
-  if (explicit) return explicit.replace(/\/$/, '');
+  if (explicit) {
+    const clean = explicit.replace(/\/$/, '');
+    if (clean.includes('10.10.0.31')) return 'http://10.10.0.10:3000/settings';
+    return clean;
+  }
 
   const raw = process.env.EXTERNAL_LOG_SERVER_URL || "http://127.0.0.1:3000/logs";
   // Normalize to .../settings regardless of whether raw ends with /logs, /health, /settings, or nothing
@@ -16,7 +20,8 @@ export function getSettingsBaseUrl(): string {
       parts.push('settings');
     }
     url.pathname = '/' + parts.join('/');
-    return url.toString().replace(/\/$/, '');
+    const out = url.toString().replace(/\/$/, '');
+    return out.includes('10.10.0.31') ? 'http://10.10.0.10:3000/settings' : out;
   } catch {
     // Fallback to regex behavior
     return raw.replace(/\/?logs$/, '/settings').replace(/\/?health$/, '/settings');
@@ -25,16 +30,19 @@ export function getSettingsBaseUrl(): string {
 
 export const getAllExternalSettings: RequestHandler = async (_req, res) => {
   const base = getSettingsBaseUrl();
+  // Try primary base first, then common local fallbacks used in development or edge networks
   const tryUrls = [base, 'http://localhost:3000/settings', 'http://127.0.0.1:3000/settings'];
   for (const url of tryUrls) {
     try {
-      const resp = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(8000) });
+      const resp = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
       if (!resp.ok) continue;
       const data = await resp.json();
       return res.json(data);
-    } catch {}
+    } catch {
+      // try next
+    }
   }
-  res.status(502).json({ error: "Failed to fetch external settings", details: `Tried: ${tryUrls.join(', ')}` });
+  res.status(502).json({ error: 'Failed to fetch external settings', details: `Tried: ${tryUrls.join(', ')}` });
 };
 
 export const getUnitExternalSettings: RequestHandler = async (req, res) => {

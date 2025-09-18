@@ -6,6 +6,7 @@ import { getUnitNickname, isUnitOutsideGeofence, getUnitGeofence, getUnitIcon } 
 import { authenticatedGet } from '@/lib/api';
 import { useTimeSince } from '@/hooks/useTimeSince';
 import { useMessageAlert } from '@/hooks/useMessageAlert';
+import { useExternalSettingsHealth } from '@/hooks/useExternalSettingsHealth';
 
 interface UnitStatus {
   id: string;
@@ -209,9 +210,10 @@ interface UnitCardProps {
   hasActiveAlert?: boolean;
   alertAge?: number | null;
   pingStatuses?: Record<string, { status: 'online' | 'offline' | 'unknown'; lastChecked: string | null; latencyMs?: number | null }>;
+  nickname?: string | null;
 }
 
-function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnitClick, hasActiveAlert = false, alertAge, pingStatuses }: UnitCardProps) {
+function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnitClick, hasActiveAlert = false, alertAge, pingStatuses, nickname }: UnitCardProps) {
   // Calculate time difference for status colors only
   const timeDiffMs = Date.now() - new Date(unit.lastServerTime).getTime();
 
@@ -225,8 +227,7 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
   const latestVoltage = getLatestVoltage(unit.id, logs);
   const batteryPercentage = latestVoltage ? calculateBatteryPercentage(latestVoltage, dashboardConfig.batteryConfig) : null;
 
-  // Get nickname for unit
-  const nickname = getUnitNickname(unit.id);
+  // Nickname is provided from server-authoritative state
 
   // Get GPS status
   const gpsStatus = getGPSStatus(unit.id, logs);
@@ -683,9 +684,10 @@ interface UnitSectionProps {
     getAlertAge: (unitId: string) => number | null;
   };
   pingStatuses?: Record<string, { status: 'online' | 'offline' | 'unknown'; lastChecked: string | null; latencyMs?: number | null }>;
+  nicknamesMap?: Record<string, string>;
 }
 
-function UnitSection({ group, units, dashboardConfig, logs, isCompressedView, mobileGridCols, onUnitClick, messageAlerts, pingStatuses }: UnitSectionProps) {
+function UnitSection({ group, units, dashboardConfig, logs, isCompressedView, mobileGridCols, onUnitClick, messageAlerts, pingStatuses, nicknamesMap }: UnitSectionProps) {
   if (units.length === 0 || !group.enabled) return null;
 
   // Grid classes for different views
@@ -754,6 +756,7 @@ function UnitSection({ group, units, dashboardConfig, logs, isCompressedView, mo
                 hasActiveAlert={messageAlerts.hasActiveAlert(unit.id)}
                 alertAge={messageAlerts.getAlertAge(unit.id)}
                 pingStatuses={pingStatuses}
+                nickname={nicknamesMap ? (nicknamesMap[unit.id] ?? null) : null}
               />
             ))}
         </div>
@@ -775,6 +778,8 @@ export default function DashboardContent({
 }: DashboardContentProps) {
   // Use message alert hook to track new messages
   const messageAlerts = useMessageAlert(reportedUnits);
+  const { isConnected } = useExternalSettingsHealth();
+  const [nicknamesMap, setNicknamesMap] = useState<Record<string, string>>({});
 
   // Poll IP ping statuses
   const [pingStatuses, setPingStatuses] = useState<Record<string, { status: 'online' | 'offline' | 'unknown'; lastChecked: string | null; latencyMs?: number | null }>>({});
@@ -818,6 +823,7 @@ export default function DashboardContent({
 
   // On mount, sync shared settings (icons) from server into local cache so getUnitIcon works without async
   useEffect(() => {
+    if (!isConnected) return;
     (async () => {
       try {
         const resp = await authenticatedGet('/api/external-settings');
@@ -844,12 +850,16 @@ export default function DashboardContent({
               lastUpdated: s.unitIcon.lastUpdated || new Date().toISOString()
             };
           }
-          if (s && Object.prototype.hasOwnProperty.call(s, 'nickname') && s.nickname) {
-            nById[unitId] = {
-              unitId,
-              nickname: String(s.nickname),
-              lastUpdated: new Date(s.updated_at || Date.now()).toISOString()
-            };
+          if (s && Object.prototype.hasOwnProperty.call(s, 'nickname')) {
+            if (s.nickname) {
+              nById[unitId] = {
+                unitId,
+                nickname: String(s.nickname),
+                lastUpdated: new Date(s.updated_at || Date.now()).toISOString()
+              };
+            } else {
+              delete nById[unitId];
+            }
           }
 
           // Sync geofence
@@ -887,11 +897,12 @@ export default function DashboardContent({
         }
         localStorage.setItem('unitIcons', JSON.stringify(Object.values(byId)));
         localStorage.setItem('unitNicknames', JSON.stringify(Object.values(nById)));
+        setNicknamesMap(Object.fromEntries(Object.values(nById).map((n: any) => [n.unitId, n.nickname])));
       } catch (e) {
         console.warn('Failed to sync external settings:', e);
       }
     })();
-  }, []);
+  }, [isConnected]);
 
   // Group units dynamically based on configuration
   const allUnits = Array.from(reportedUnits.values());
@@ -968,7 +979,7 @@ export default function DashboardContent({
                 <div className="mt-2 flex flex-wrap gap-2">
                   {unitsOutsideGeofence.map(unit => {
                     const geofence = getUnitGeofence(unit.id);
-                    const nickname = getUnitNickname(unit.id);
+                    const nickname = nicknamesMap[unit.id] ?? null;
                     return (
                       <span
                         key={unit.id}
@@ -1009,6 +1020,7 @@ export default function DashboardContent({
                 onUnitClick={onUnitClick}
                 messageAlerts={messageAlerts}
                 pingStatuses={pingStatuses}
+                nicknamesMap={nicknamesMap}
               />
             ))}
 
@@ -1043,6 +1055,7 @@ export default function DashboardContent({
               onUnitClick={onUnitClick}
               messageAlerts={messageAlerts}
               pingStatuses={pingStatuses}
+              nicknamesMap={nicknamesMap}
             />
           )}
         </div>

@@ -9,15 +9,31 @@ import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { Save, MapPin, Network, Settings, AlertTriangle, CheckCircle, Shield, Image, Upload, X } from 'lucide-react';
 import { authenticatedGet, authenticatedFetch } from '@/lib/api';
+import { useExternalSettingsHealth } from '@/hooks/useExternalSettingsHealth';
 
 // Helper to determine external settings base and robust fetch with fallbacks
 const getExternalSettingsOverrideBase = (): string | null => {
   try {
     if (typeof window === 'undefined') return null;
+    // Prefer server-advertised base saved by health hook
+    let fromHealth = localStorage.getItem('settingsBaseFromHealth');
+    if (fromHealth && fromHealth.includes('10.10.0.31')) {
+      localStorage.removeItem('settingsBaseFromHealth');
+      fromHealth = null as unknown as string;
+    }
+    if (fromHealth && /^https?:\/\//i.test(fromHealth)) return fromHealth.replace(/\/$/, '');
+
     const fromLs = localStorage.getItem('externalSettingsBaseUrl');
-    if (fromLs && /^https?:\/\//i.test(fromLs)) return fromLs.replace(/\/$/, '');
+    if (fromLs && fromLs.includes('10.10.0.31')) {
+      localStorage.removeItem('externalSettingsBaseUrl');
+    } else if (fromLs && /^https?:\/\//i.test(fromLs)) {
+      return fromLs.replace(/\/$/, '');
+    }
     const params = new URLSearchParams(window.location.search);
     const fromQuery = params.get('extSettingsBase');
+    if (fromQuery && fromQuery.includes('10.10.0.31')) {
+      return null;
+    }
     if (fromQuery && /^https?:\/\//i.test(fromQuery)) return fromQuery.replace(/\/$/, '');
   } catch {}
   return null;
@@ -26,9 +42,10 @@ const getExternalSettingsOverrideBase = (): string | null => {
 const settingsFetch = async (path: string, options: RequestInit = {}): Promise<Response> => {
   const candidates: string[] = [];
   const override = getExternalSettingsOverrideBase();
-  if (override) candidates.push(override);
-  // Proxy path
+  // Prefer proxy (env-controlled) first
   candidates.push('/api/external-settings');
+  // Then override if present and not stale
+  if (override && !override.includes('10.10.0.31')) candidates.push(override);
   // Local dev fallbacks (browser direct)
   if (typeof window !== 'undefined') {
     candidates.push('http://localhost:3000/settings', 'http://127.0.0.1:3000/settings');
@@ -184,8 +201,11 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
   const [allSaving, setAllSaving] = useState(false);
   const [allSaveStatus, setAllSaveStatus] = useState<'idle' | 'success' | 'error'>('idle');
 
+  const { isConnected, status: extStatus, refresh: refreshExternalHealth, details: extDetails } = useExternalSettingsHealth();
+
   // Load existing settings
   useEffect(() => {
+    if (!isConnected) return;
     const loadSettings = async () => {
       try {
         let serverSettings: any = null;
@@ -352,7 +372,7 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
     };
 
     loadSettings();
-  }, [unitId]);
+  }, [unitId, isConnected]);
 
   const saveGPSOverride = async () => {
     setSaving(true);
@@ -892,6 +912,30 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
       setCenterLongitude(lastGPS.longitude.toString());
     }
   };
+
+  if (!isConnected) {
+    return (
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-lg">Unit Settings</CardTitle>
+          <CardDescription>Connect to Flask settings server to view and modify settings</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="flex items-center justify-between p-3 bg-amber-50 dark:bg-amber-900/20 rounded-lg border border-amber-200 dark:border-amber-800">
+            <div className="text-xs text-amber-800 dark:text-amber-200">
+              {extStatus === 'checking' ? 'Checking connection…' : 'Not connected to Flask settings server.'}
+              {extDetails && (
+                <div className="mt-1 text-[11px] opacity-80">
+                  Base: {extDetails.base} · health_status: {String(extDetails.health_status)}
+                </div>
+              )}
+            </div>
+            <Button onClick={refreshExternalHealth} size="sm" variant="outline" className="text-xs">Retry</Button>
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
 
   return (
     <Card>

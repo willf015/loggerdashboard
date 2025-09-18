@@ -81,6 +81,46 @@ let globalFetchManager: {
   intervalId: null
 };
 
+// Optional direct external logs helpers (useful when the server proxy can't reach VPN IPs)
+const getExternalLogsOverrideBase = (): string | null => {
+  try {
+    if (typeof window === 'undefined') return null;
+    const fromLs = localStorage.getItem('externalLogsBaseUrl');
+    if (fromLs && fromLs.includes('10.10.0.31')) {
+      localStorage.removeItem('externalLogsBaseUrl');
+    } else if (fromLs && /^https?:\/\//i.test(fromLs)) {
+      return fromLs.replace(/\/$/, '');
+    }
+    const params = new URLSearchParams(window.location.search);
+    const q = params.get('extLogsBase');
+    if (q && q.includes('10.10.0.31')) return null;
+    if (q && /^https?:\/\//i.test(q)) return q.replace(/\/$/, '');
+  } catch {}
+  return null;
+};
+
+const directFetchExternalLogs = async (signal?: AbortSignal): Promise<Response> => {
+  const bases: string[] = [];
+  const override = getExternalLogsOverrideBase();
+  if (override) bases.push(override);
+  bases.push('http://10.10.0.10:3000');
+  bases.push('http://localhost:3000', 'http://127.0.0.1:3000');
+  const seen = new Set<string>();
+  const unique = bases.filter(b => { if (seen.has(b)) return false; seen.add(b); return true; });
+  let last: Response | null = null;
+  for (const b of unique) {
+    try {
+      const ctrl = new AbortController();
+      const to = setTimeout(() => ctrl.abort(), 5000);
+      const resp = await fetch(b.replace(/\/$/, '') + '/logs', { headers: { Accept: 'application/json' }, signal: signal ?? ctrl.signal, credentials: 'omit' });
+      clearTimeout(to);
+      if (resp.ok) return resp;
+      last = resp;
+    } catch {}
+  }
+  return last as Response;
+};
+
 export default function Index() {
   const navigate = useNavigate();
   const [logs, setLogs] = useState<LogEntry[]>([]);
@@ -198,24 +238,36 @@ export default function Index() {
 
     try {
       // Add timeout to the fetch request with better error handling
-      // Reasonable timeout now that backend fallback is faster (2s + processing)
       timeoutId = setTimeout(() => {
         console.log('⏰ Fetch timeout reached, aborting request...');
         if (!controller.signal.aborted) {
-          // Use a string reason for the abort
-          controller.abort('Request timeout after 15 seconds');
+          controller.abort('Request timeout after 7 seconds');
         }
-      }, 15000); // 15 second timeout to allow backend fallback
+      }, 7000);
 
-      // Attempting to fetch from /api/external-logs
-
-      // Skip health check in development to reduce delays - main request has proper fallback logic
-
-      const response = await authenticatedGet("/api/external-logs", {
-        signal: controller.signal,
-        // Add cache control to prevent stale responses during development
-        cache: 'no-cache'
-      });
+      // Race proxy vs direct (small stagger) and use first successful response
+      const proxyCtrl = new AbortController();
+      const directCtrl = new AbortController();
+      const proxyPromise = (async () => {
+        const r = await authenticatedGet("/api/external-logs", { signal: proxyCtrl.signal, cache: 'no-cache', headers: { 'X-Silent': '1' } });
+        if (!r.ok) throw new Error(`proxy ${r.status}`);
+        return { kind: 'proxy' as const, response: r };
+      })();
+      const directPromise = (async () => {
+        await new Promise(r => setTimeout(r, 300));
+        const r = await directFetchExternalLogs(directCtrl.signal);
+        if (!r || !r.ok) throw new Error('direct failed');
+        return { kind: 'direct' as const, response: r };
+      })();
+      let winner;
+      try {
+        winner = await Promise.any([proxyPromise, directPromise]);
+      } catch {
+        throw new Error('Both proxy and direct log fetch failed');
+      }
+      // Abort the non-winner
+      if (winner.kind === 'proxy') directCtrl.abort('proxy won'); else proxyCtrl.abort('direct won');
+      const response = winner.response;
       // Response received successfully
 
       // Clear timeout on successful response
@@ -236,12 +288,13 @@ export default function Index() {
 
       const data = await response.json();
       const allLogs = Array.isArray(data) ? data : [];
+      const allLogsLimited = allLogs.slice(0, 2000);
 
       // Process received log data
 
       // Show sample of latest real logs for debugging
-      if (allLogs.length > 0) {
-        const latestLogs = allLogs
+      if (allLogsLimited.length > 0) {
+        const latestLogs = allLogsLimited
           .sort((a, b) => new Date(b.server_received_at || b.time).getTime() - new Date(a.server_received_at || a.time).getTime())
           .slice(0, 5);
         console.log("🔍 [LATEST 5 REAL LOGS]", new Date().toLocaleTimeString());
@@ -258,10 +311,10 @@ export default function Index() {
       const unitMap = new Map<string, UnitStatus>();
       const unitMessageCounts = new Map<string, number>();
 
-      console.log("📊 [PROCESSING START]", new Date().toLocaleTimeString(), "- Processing", allLogs.length, "log entries...");
+      console.log("📊 [PROCESSING START]", new Date().toLocaleTimeString(), "- Processing", allLogsLimited.length, "log entries...");
 
       // First pass: count all messages per unit
-      allLogs.forEach(log => {
+      allLogsLimited.forEach(log => {
         if (log.origin?.id && isEquipmentUnit(log.origin.id)) {
           const unitId = log.origin.id;
           unitMessageCounts.set(unitId, (unitMessageCounts.get(unitId) || 0) + 1);
@@ -269,7 +322,7 @@ export default function Index() {
       });
 
       // Second pass: find latest message per unit
-      allLogs.forEach(log => {
+      allLogsLimited.forEach(log => {
         if (log.origin?.id && isEquipmentUnit(log.origin.id)) {
           const unitId = log.origin.id;
           const unitType = getUnitType(unitId);
@@ -328,7 +381,7 @@ export default function Index() {
         console.log("⏱️ [TIMING] Complete fetch cycle took", Math.round(performance.now() - fetchStartTime), "ms");
 
         // Show status based on actual data availability
-        if (allLogs.length === 0) {
+        if (allLogsLimited.length === 0) {
           setError("No real data available - Flask server required. Start with: python3 flask_server.py");
         } else {
           // Clear any existing errors on successful real connection
@@ -468,7 +521,7 @@ export default function Index() {
   const checkExternalHealth = useCallback(async () => {
     try {
       const start = performance.now();
-      const resp = await authenticatedGet('/api/external-logs/health', { cache: 'no-cache' });
+      const resp = await authenticatedGet('/api/external-logs/health', { cache: 'no-cache', headers: { 'X-Silent': '1' } });
       const latency = Math.round(performance.now() - start);
       if (!resp.ok) {
         const text = await resp.text().catch(() => '');

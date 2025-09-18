@@ -177,10 +177,21 @@ def receive_logs():
 def get_logs():
     """
     Return recent logs for frontend consumption (newest first)
+    Optional query param: ?limit=N to cap the number of entries returned.
     """
     try:
+        limit_param = request.args.get('limit')
+        limit_val = None
+        try:
+            if limit_param is not None:
+                limit_val = max(1, int(limit_param))
+        except Exception:
+            limit_val = None
+
         # Convert deque to list, newest first
         logs_list = list(reversed(recent_logs))
+        if limit_val is not None:
+            logs_list = logs_list[:limit_val]
 
         print(f"📤 Serving {len(logs_list)} log entries to frontend")
 

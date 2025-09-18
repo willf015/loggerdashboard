@@ -65,23 +65,36 @@ export const authenticatedFetch = async (
   } catch (err) {
     // Normalize network/fetch errors to a readable Error and attempt a fallback for relative URLs
     let message = '';
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      message = 'Request timeout';
+    const aborted = err instanceof DOMException && err.name === 'AbortError';
+    if (aborted) {
+      message = 'Request aborted';
     } else if (err instanceof Error) {
       message = `${err.name}: ${err.message}`;
     } else {
       message = String(err);
     }
 
-    if (!(silent)) {
+    if (!silent) {
       console.error('authenticatedFetch network error for', url, message, err);
+    }
+
+    // If this was an intentional abort (e.g., race winner), and we're in silent mode, skip fallback entirely
+    if (silent && aborted) {
+      return {
+        ok: false,
+        status: 0,
+        statusText: message,
+        headers: new Headers({ 'Content-Type': 'application/json', 'X-Network-Error': 'true' }),
+        async json() { return { error: message }; },
+        async text() { return JSON.stringify({ error: message }); }
+      } as unknown as Response;
     }
 
     // If this looks like a relative path, attempt a fallback using window.location.origin
     if (typeof window !== 'undefined' && typeof url === 'string' && url.startsWith('/')) {
       try {
         const absolute = window.location.origin + url;
-        console.warn('authenticatedFetch: retrying with absolute URL', absolute);
+        if (!silent) console.warn('authenticatedFetch: retrying with absolute URL', absolute);
         const response2 = await fetch(absolute, {
           ...options,
           headers,
@@ -89,7 +102,7 @@ export const authenticatedFetch = async (
         });
         if (response2) return response2;
       } catch (err2) {
-        console.error('authenticatedFetch fallback failed for', url, err2);
+        if (!silent) console.error('authenticatedFetch fallback failed for', url, err2);
       }
     }
 

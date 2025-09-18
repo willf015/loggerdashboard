@@ -7,13 +7,16 @@ export const getExternalLogs: RequestHandler = async (req, res) => {
   console.log("📍 Request URL:", req.url);
   console.log("📍 Request method:", req.method);
 
-  const externalServerUrl = process.env.EXTERNAL_LOG_SERVER_URL || "http://127.0.0.1:3000/logs";
+  let externalServerUrl = process.env.EXTERNAL_LOG_SERVER_URL || "http://127.0.0.1:3000/logs";
+  if (!externalServerUrl.includes('?') && /\/logs(\/?$)/.test(externalServerUrl)) {
+    externalServerUrl += '?limit=2000';
+  }
 
   try {
     console.log(`⏰ [${Date.now() - startTime}ms] Attempting to fetch from: ${externalServerUrl}`);
 
-    // Try with retries and a longer timeout to handle intermittent Flask latency
-    const maxAttempts = 3;
+    // Try with bounded retries/timeouts to avoid long client waits
+    const maxAttempts = 2;
     let attempt = 0;
     let response: Response | null = null;
     let lastErr: any = null;
@@ -21,7 +24,7 @@ export const getExternalLogs: RequestHandler = async (req, res) => {
     while (attempt < maxAttempts) {
       attempt++;
       const controller = new AbortController();
-      const timeoutMs = 8000; // 8s per attempt
+      const timeoutMs = 3000; // 3s per attempt
       const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
       try {
