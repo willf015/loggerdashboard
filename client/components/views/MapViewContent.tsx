@@ -591,7 +591,7 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
       // Use centralized authenticated request helper which includes headers and consistent error handling
       let response;
       try {
-        response = await authenticatedGet("/api/external-logs", { signal: controller.signal, cache: 'no-cache' });
+        response = await authenticatedGet("/api/external-logs", { signal: controller.signal, cache: 'no-cache', headers: { 'X-Silent': '1' } });
       } catch (fetchErr) {
         // Normalize network errors for consistent downstream handling and continue with empty data
         const msg = fetchErr instanceof Error ? fetchErr.message : String(fetchErr);
