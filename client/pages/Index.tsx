@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertCircle, Database, RefreshCw, Settings, Cog, Map as MapIcon, Moon, Sun, X, FileText, Grid3X3, Grid2X2, Link as LinkIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
 import MenuButton from '@/components/ui/MenuButton';
 import { useDarkModeContext } from '@/contexts/DarkModeContext';
 import { UserMenu } from '@/components/auth/UserMenu';
@@ -130,6 +131,9 @@ export default function Index() {
   const [isAutoRefreshActive, setIsAutoRefreshActive] = useState(true);
   const [reportedUnits, setReportedUnits] = useState<Map<string, UnitStatus>>(new Map());
   const [connectionStatus, setConnectionStatus] = useState<'connected' | 'reconnecting' | 'error'>('connected');
+  const [connectProgress, setConnectProgress] = useState(0);
+  const [showConnectProgress, setShowConnectProgress] = useState(false);
+  const connectTimerRef = useRef<number | null>(null);
   const [activeView, setActiveView] = useState<'dashboard' | 'map' | 'config' | 'users'>('dashboard');
   const [dashboardConfig, setDashboardConfig] = useState<DashboardConfig>(DEFAULT_DASHBOARD_CONFIG);
   const [isCompressedView, setIsCompressedView] = useState<boolean>(() => (typeof window !== 'undefined' && window.innerWidth < 768) ? true : false);
@@ -229,6 +233,9 @@ export default function Index() {
     setLoading(true);
     setError(null);
     setConnectionStatus('reconnecting');
+    // kick off visual progress when reconnecting
+    setShowConnectProgress(true);
+    setConnectProgress(5);
 
     // Fetch setup completed
 
@@ -265,8 +272,24 @@ export default function Index() {
       } catch {
         throw new Error('Both proxy and direct log fetch failed');
       }
-      // Abort the non-winner
-      if (winner.kind === 'proxy') directCtrl.abort('proxy won'); else proxyCtrl.abort('direct won');
+      // Abort the non-winner and attach a catch to swallow the intentional AbortError
+      if (winner.kind === 'proxy') {
+        directCtrl.abort('proxy won');
+        // Swallow expected abort rejection from the direct fetch
+        directPromise.catch((err) => {
+          if (err && typeof err === 'object' && (err as any).name === 'AbortError') return;
+          if (err instanceof Error && /direct failed/i.test(err.message)) return;
+          console.warn('[direct fetch]', err);
+        });
+      } else {
+        proxyCtrl.abort('direct won');
+        // Swallow expected abort rejection from the proxy fetch
+        proxyPromise.catch((err) => {
+          if (err && typeof err === 'object' && (err as any).name === 'AbortError') return;
+          if (err instanceof Error && /proxy\s+\d+/i.test(err.message)) return;
+          console.warn('[proxy fetch]', err);
+        });
+      }
       const response = winner.response;
       // Response received successfully
 
@@ -575,6 +598,42 @@ export default function Index() {
     return () => clearTimeout(timer);
   }, []); // Empty dependency - fetchLogs is stable with useCallback
 
+  // Drive a visual progress bar while connecting to Flask
+  useEffect(() => {
+    if (connectionStatus === 'reconnecting') {
+      setShowConnectProgress(true);
+      setConnectProgress((p) => (p <= 0 ? 5 : p));
+      if (connectTimerRef.current) window.clearInterval(connectTimerRef.current);
+      connectTimerRef.current = window.setInterval(() => {
+        setConnectProgress((p) => {
+          // Ease towards 90% while waiting
+          const next = p + Math.max(0.5, (90 - p) * 0.03);
+          return Math.min(90, next);
+        });
+      }, 200);
+    } else if (connectionStatus === 'connected') {
+      // Finish to 100% then hide shortly after
+      if (connectTimerRef.current) window.clearInterval(connectTimerRef.current);
+      setConnectProgress(100);
+      const t = window.setTimeout(() => {
+        setShowConnectProgress(false);
+        setConnectProgress(0);
+      }, 700);
+      return () => window.clearTimeout(t);
+    } else {
+      // error or other
+      if (connectTimerRef.current) window.clearInterval(connectTimerRef.current);
+      setShowConnectProgress(false);
+      setConnectProgress(0);
+    }
+    return () => {
+      if (connectTimerRef.current) {
+        window.clearInterval(connectTimerRef.current);
+        connectTimerRef.current = null;
+      }
+    };
+  }, [connectionStatus]);
+
   // Auto-refresh setup with global interval management
   useEffect(() => {
     if (isAutoRefreshActive) {
@@ -706,12 +765,17 @@ export default function Index() {
               <div className="opacity-0 group-hover:opacity-100 transition-opacity duration-300 overflow-hidden">
                 <span className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
                   {connectionStatus === 'connected' ? 'Connected' :
-                   connectionStatus === 'reconnecting' ? 'Reconnecting...' :
+                   connectionStatus === 'reconnecting' ? `Connecting… ${Math.min(100, Math.max(0, Math.round(connectProgress)))}%` :
                    'Connection Error'}
                 </span>
                 {lastUpdate && (
                   <div className="text-xs text-slate-400">
                     {lastUpdate.toLocaleTimeString()}
+                  </div>
+                )}
+                {connectionStatus !== 'connected' && showConnectProgress && (
+                  <div className="mt-1 w-24">
+                    <Progress value={connectProgress} />
                   </div>
                 )}
               </div>
@@ -759,6 +823,11 @@ export default function Index() {
           </div>
           <div className="flex items-center space-x-2">
             <div className={`w-2 h-2 rounded-full ${connectionStatus === 'connected' ? 'bg-green-500' : connectionStatus === 'reconnecting' ? 'bg-yellow-500 animate-pulse' : 'bg-red-500'}`}></div>
+            {connectionStatus !== 'connected' && showConnectProgress && (
+              <div className="w-16">
+                <Progress value={connectProgress} />
+              </div>
+            )}
             <div className="ml-2 p-1 rounded-md touch-manage">
               <UserMenu />
             </div>

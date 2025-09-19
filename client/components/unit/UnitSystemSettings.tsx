@@ -310,6 +310,22 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
             setIpConfig(unitIPConfig);
             setIpAddress(unitIPConfig.ipAddress);
             setPort(unitIPConfig.port);
+            // If server is missing ipConfig but we have a cached value, backfill it upstream so Ping uses the server copy
+            try {
+              if (serverSettings && !serverSettings.ipConfig && unitIPConfig.ipAddress && unitIPConfig.port) {
+                let resp = await settingsFetch(`/${encodeURIComponent(unitId)}`, {
+                  method: 'PATCH',
+                  body: JSON.stringify({ ipConfig: unitIPConfig })
+                });
+                if (!resp.ok) {
+                  resp = await settingsFetch(`/${encodeURIComponent(unitId)}`, {
+                    method: 'PUT',
+                    body: JSON.stringify({ ipConfig: unitIPConfig })
+                  });
+                }
+                // Ignore response errors here; user can explicitly Save IP to retry
+              }
+            } catch {}
           }
         }
 

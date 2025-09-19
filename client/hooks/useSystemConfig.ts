@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
 import { SYSTEM_CONFIG_ENDPOINTS } from '@shared/system-config';
 import { authenticatedGet, authenticatedPost, handleApiResponse } from '@/lib/api';
+import { useState, useEffect, useCallback } from 'react';
 
 interface UseSystemConfigReturn {
   tideConfig: any;
@@ -18,6 +18,45 @@ export function useSystemConfig(): UseSystemConfigReturn {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // Client-direct helpers (browser to unit over local Ethernet)
+  const getClientBase = () => {
+    try {
+      const mode = (localStorage.getItem('unitConnectionMode') as 'server'|'client') || 'server';
+      const ip = localStorage.getItem('unitIP');
+      const port = localStorage.getItem('unitPort');
+      if (mode === 'client' && ip && port) return `http://${ip}:${port}`.replace(/\/$/, '');
+    } catch {}
+    return null;
+  };
+
+  const directGet = async (path: string) => {
+    const base = getClientBase();
+    if (!base) throw new Error('client-direct not configured');
+    const ctrl = new AbortController();
+    const to = window.setTimeout(() => ctrl.abort(), 8000);
+    try {
+      const resp = await fetch(`${base}${path}`, { headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' }, mode: 'cors', credentials: 'omit', signal: ctrl.signal });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      return resp.json();
+    } finally {
+      clearTimeout(to);
+    }
+  };
+
+  const directPost = async (path: string, data: any) => {
+    const base = getClientBase();
+    if (!base) throw new Error('client-direct not configured');
+    const ctrl = new AbortController();
+    const to = window.setTimeout(() => ctrl.abort(), 8000);
+    try {
+      const resp = await fetch(`${base}${path}`, { method: 'POST', headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(data), mode: 'cors', credentials: 'omit', signal: ctrl.signal });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      return resp.json();
+    } finally {
+      clearTimeout(to);
+    }
+  };
+
   const fetchConfigs = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -27,9 +66,22 @@ export function useSystemConfig(): UseSystemConfigReturn {
 
     // Fetch tide configuration
     try {
-      const tideResponse = await authenticatedGet('/api/system-config/tide');
-      const tideData = await handleApiResponse(tideResponse);
-      setTideConfig(tideData);
+      const mode = (localStorage.getItem('unitConnectionMode') as 'server'|'client') || 'server';
+      if (mode === 'client') {
+        try {
+          const tideData = await directGet('/api/v1/tide/settings');
+          setTideConfig(tideData);
+        } catch (e) {
+          // Fallback to server proxy when client-direct blocked by CORS/PNA
+          const tideResponse = await authenticatedGet('/api/system-config/tide');
+          const tideData = await handleApiResponse(tideResponse);
+          setTideConfig(tideData);
+        }
+      } else {
+        const tideResponse = await authenticatedGet('/api/system-config/tide');
+        const tideData = await handleApiResponse(tideResponse);
+        setTideConfig(tideData);
+      }
       console.log('✅ Tide configuration loaded successfully');
     } catch (err) {
       console.error('❌ Tide config fetch error:', err);
@@ -43,9 +95,21 @@ export function useSystemConfig(): UseSystemConfigReturn {
 
     // Fetch logging configuration (optional - don't fail if this endpoint has issues)
     try {
-      const loggingResponse = await authenticatedGet('/api/system-config/logging');
-      const loggingData = await handleApiResponse(loggingResponse);
-      setLoggingConfig(loggingData);
+      const mode = (localStorage.getItem('unitConnectionMode') as 'server'|'client') || 'server';
+      if (mode === 'client') {
+        try {
+          const loggingData = await directGet('/api/v1/logging/settings');
+          setLoggingConfig(loggingData);
+        } catch (e) {
+          const loggingResponse = await authenticatedGet('/api/system-config/logging');
+          const loggingData = await handleApiResponse(loggingResponse);
+          setLoggingConfig(loggingData);
+        }
+      } else {
+        const loggingResponse = await authenticatedGet('/api/system-config/logging');
+        const loggingData = await handleApiResponse(loggingResponse);
+        setLoggingConfig(loggingData);
+      }
       console.log('✅ Logging configuration loaded successfully');
     } catch (err) {
       console.warn('⚠️ Logging config fetch error (non-critical):', err);
@@ -62,12 +126,28 @@ export function useSystemConfig(): UseSystemConfigReturn {
   }, []);
 
   const updateTideConfig = async (data: any) => {
+    const mode = (localStorage.getItem('unitConnectionMode') as 'server'|'client') || 'server';
+    if (mode === 'client') {
+      try {
+        const updatedData = await directPost('/api/v1/tide/settings', data);
+        setTideConfig(updatedData);
+        return;
+      } catch {}
+    }
     const response = await authenticatedPost('/api/system-config/tide', data);
     const updatedData = await handleApiResponse(response);
     setTideConfig(updatedData);
   };
 
   const updateLoggingConfig = async (data: any) => {
+    const mode = (localStorage.getItem('unitConnectionMode') as 'server'|'client') || 'server';
+    if (mode === 'client') {
+      try {
+        const updatedData = await directPost('/api/v1/logging/settings', data);
+        setLoggingConfig(updatedData);
+        return;
+      } catch {}
+    }
     const response = await authenticatedPost('/api/system-config/logging', data);
     const updatedData = await handleApiResponse(response);
     setLoggingConfig(updatedData);
@@ -75,6 +155,12 @@ export function useSystemConfig(): UseSystemConfigReturn {
 
   useEffect(() => {
     fetchConfigs();
+  }, [fetchConfigs]);
+
+  useEffect(() => {
+    const onModeChanged = () => fetchConfigs();
+    window.addEventListener('unit-connection-mode-changed', onModeChanged as EventListener);
+    return () => window.removeEventListener('unit-connection-mode-changed', onModeChanged as EventListener);
   }, [fetchConfigs]);
 
   return {

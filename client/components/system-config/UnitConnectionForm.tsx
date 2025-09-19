@@ -19,6 +19,7 @@ export function UnitConnectionForm({ onConnectionTest }: UnitConnectionFormProps
   const [connected, setConnected] = useState<boolean | null>(null);
   const [lastTestTime, setLastTestTime] = useState<Date | null>(null);
   const [saving, setSaving] = useState(false);
+  const [mode, setMode] = useState<'server' | 'client'>(() => (localStorage.getItem('unitConnectionMode') as 'server' | 'client') || 'server');
 
   // Load current settings on mount
   useEffect(() => {
@@ -33,6 +34,8 @@ export function UnitConnectionForm({ onConnectionTest }: UnitConnectionFormProps
         const portToUse = (settings?.port && settings.port !== '8000') ? settings.port : (savedPort || '8000');
         setUnitIP(ipToUse);
         setUnitPort(portToUse);
+        const savedMode = (localStorage.getItem('unitConnectionMode') as 'server' | 'client') || 'server';
+        setMode(savedMode);
       } catch (error) {
         console.error('Failed to load unit connection settings:', error);
         // Fallback to localStorage or default
@@ -52,50 +55,74 @@ export function UnitConnectionForm({ onConnectionTest }: UnitConnectionFormProps
 
     try {
       console.log(`🔄 Testing connection to ${unitIP}:${unitPort}`);
-      console.log('📤 Sending test request to backend...');
-
-      // Use the backend test endpoint
-      const response = await authenticatedPost('/api/unit-connection/test', { ip: unitIP, port: unitPort });
-
-      console.log(`📥 Received response: ${response.status} ${response.statusText}`);
-      console.log('🔍 Response headers:', Object.fromEntries(response.headers.entries()));
-
-      // Try to parse the response - both success and error responses should be JSON
-      let result;
-      try {
-        const responseText = await response.text();
-        console.log('📄 Raw response text:', responseText);
-
-        if (responseText.trim()) {
-          result = JSON.parse(responseText);
-          console.log('📊 Parsed response:', result);
-        } else {
-          throw new Error('Empty response body');
-        }
-      } catch (parseError) {
-        console.error('❌ JSON parse error:', parseError);
-        // If we can't parse JSON, it's likely not our API responding
-        throw new Error(`Invalid response from server: ${response.status} ${response.statusText}`);
-      }
-
-      // Handle both success (200) and expected error responses (503, 500)
-      if (response.ok && result.status === 'success') {
-        setConnected(true);
-        setLastTestTime(new Date());
-        onConnectionTest?.(true);
-        console.log('��� Unit connection successful');
-      } else {
-        // Handle error responses from server (503 for connection failed, 500 for server errors)
-        // The server returns structured JSON errors even for 503
-        const errorMessage = result?.message || result?.error || `HTTP ${response.status}: ${response.statusText}`;
-        console.log(`⚠️ Unit test failed: ${errorMessage}`);
+      if (mode === 'client') {
+        // Client-direct connectivity: use no-cors so CORS/PNA doesn't block reachability test
+        const base = `http://${unitIP}:${unitPort}`.replace(/\/$/, '');
+        const ctrl = new AbortController();
+        const to = window.setTimeout(() => ctrl.abort(), 6000);
+        try {
+          await fetch(`${base}/api/v1/tide/settings`, { mode: 'no-cors', credentials: 'omit', signal: ctrl.signal });
+          setConnected(true);
+          setLastTestTime(new Date());
+          onConnectionTest?.(true);
+          window.clearTimeout(to);
+          return;
+        } catch {}
+        try {
+          await fetch(`${base}/docs`, { mode: 'no-cors', credentials: 'omit' });
+          setConnected(true);
+          setLastTestTime(new Date());
+          onConnectionTest?.(true);
+          return;
+        } catch {}
         setConnected(false);
         onConnectionTest?.(false);
-        // Don't throw here for expected failures like 503 - just set the state
-        if (response.status === 503) {
-          console.log('📋 Expected unit connection failure (unit not reachable)');
+        throw new Error('Client-direct test failed');
+      } else {
+        console.log('📤 Sending test request to backend...');
+        // Use the backend test endpoint
+        const response = await authenticatedPost('/api/unit-connection/test', { ip: unitIP, port: unitPort });
+
+        console.log(`📥 Received response: ${response.status} ${response.statusText}`);
+        console.log('🔍 Response headers:', Object.fromEntries(response.headers.entries()));
+
+        // Try to parse the response - both success and error responses should be JSON
+        let result;
+        try {
+          const responseText = await response.text();
+          console.log('📄 Raw response text:', responseText);
+
+          if (responseText.trim()) {
+            result = JSON.parse(responseText);
+            console.log('📊 Parsed response:', result);
+          } else {
+            throw new Error('Empty response body');
+          }
+        } catch (parseError) {
+          console.error('❌ JSON parse error:', parseError);
+          // If we can't parse JSON, it's likely not our API responding
+          throw new Error(`Invalid response from server: ${response.status} ${response.statusText}`);
+        }
+
+        // Handle both success (200) and expected error responses (503, 500)
+        if (response.ok && result.status === 'success') {
+          setConnected(true);
+          setLastTestTime(new Date());
+          onConnectionTest?.(true);
+          console.log('✅ Unit connection successful');
         } else {
-          throw new Error(errorMessage);
+          // Handle error responses from server (503 for connection failed, 500 for server errors)
+          // The server returns structured JSON errors even for 503
+          const errorMessage = result?.message || result?.error || `HTTP ${response.status}: ${response.statusText}`;
+          console.log(`⚠️ Unit test failed: ${errorMessage}`);
+          setConnected(false);
+          onConnectionTest?.(false);
+          // Don't throw here for expected failures like 503 - just set the state
+          if (response.status === 503) {
+            console.log('📋 Expected unit connection failure (unit not reachable)');
+          } else {
+            throw new Error(errorMessage);
+          }
         }
       }
     } catch (error) {
@@ -110,13 +137,19 @@ export function UnitConnectionForm({ onConnectionTest }: UnitConnectionFormProps
   const saveSettings = async () => {
     setSaving(true);
     try {
-      // Save to backend
-      const response = await authenticatedPost('/api/unit-connection', { ip: unitIP, port: unitPort });
-      await handleApiResponse(response);
+      // Save to backend (even in client mode, so server has a copy when available)
+      try {
+        const response = await authenticatedPost('/api/unit-connection', { ip: unitIP, port: unitPort });
+        await handleApiResponse(response);
+      } catch (e) {
+        console.warn('Backend unit-connection save failed (will rely on client-direct)', e);
+      }
 
-      // Also save to localStorage as backup
+      // Also save to localStorage as backup and for client-direct mode
       localStorage.setItem('unitIP', unitIP);
       localStorage.setItem('unitPort', unitPort);
+      localStorage.setItem('unitConnectionMode', mode);
+      try { window.dispatchEvent(new CustomEvent('unit-connection-mode-changed')); } catch {}
 
       console.log('✅ Unit connection settings saved');
 
@@ -172,7 +205,7 @@ export function UnitConnectionForm({ onConnectionTest }: UnitConnectionFormProps
       </CardHeader>
       
       <CardContent className="space-y-6">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="space-y-2">
             <Label htmlFor="unitIP">Unit IP Address</Label>
             <Input
@@ -184,7 +217,7 @@ export function UnitConnectionForm({ onConnectionTest }: UnitConnectionFormProps
               className="font-mono"
             />
           </div>
-          
+
           <div className="space-y-2">
             <Label htmlFor="unitPort">Port</Label>
             <Input
@@ -195,6 +228,23 @@ export function UnitConnectionForm({ onConnectionTest }: UnitConnectionFormProps
               placeholder="8000"
               className="font-mono"
             />
+          </div>
+
+          <div className="space-y-2">
+            <Label>Connection Mode</Label>
+            <div className="flex items-center gap-2 text-sm">
+              <label className={`px-2 py-1 rounded border cursor-pointer ${mode==='server' ? 'bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-600' : 'border-slate-200 dark:border-slate-700'}`}>
+                <input type="radio" name="connMode" className="mr-2" checked={mode==='server'} onChange={() => { setMode('server'); try { localStorage.setItem('unitConnectionMode', 'server'); window.dispatchEvent(new CustomEvent('unit-connection-mode-changed')); } catch {} }} />
+                Server Proxy
+              </label>
+              <label className={`px-2 py-1 rounded border cursor-pointer ${mode==='client' ? 'bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-600' : 'border-slate-200 dark:border-slate-700'}`}>
+                <input type="radio" name="connMode" className="mr-2" checked={mode==='client'} onChange={() => { setMode('client'); try { localStorage.setItem('unitConnectionMode', 'client'); window.dispatchEvent(new CustomEvent('unit-connection-mode-changed')); } catch {} }} />
+                Client Direct
+              </label>
+            </div>
+            <div className="text-xs text-muted-foreground">
+              {mode==='client' ? 'Uses your browser to reach the unit over your local Ethernet (CORS required).' : 'Routes via the server (works over VPN/internet).'}
+            </div>
           </div>
         </div>
 
@@ -221,7 +271,7 @@ export function UnitConnectionForm({ onConnectionTest }: UnitConnectionFormProps
               <div className="space-y-2">
                 <div className="font-medium">Connection URL:</div>
                 <div className="font-mono text-sm bg-muted p-2 rounded">
-                  http://{unitIP}:{unitPort}/api/v1/
+                  http://{unitIP}:{unitPort}/api/v1/ ({mode === 'client' ? 'Client Direct' : 'Server Proxy'})
                 </div>
                 <div className="text-sm">
                   <strong>To test manually:</strong>
