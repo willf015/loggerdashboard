@@ -109,7 +109,8 @@ interface UnitToServerLink {
   serverId: string;
   serverLat: number;
   serverLong: number;
-  time: string;
+  time: string; // last time any message referenced this server for the unit
+  lastSystemAt?: string; // last time a SystemMessage referenced this server for the unit
 }
 
 // Charleston, SC area coordinates
@@ -167,6 +168,8 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
   // Sensor display controls
   const [showSensors, setShowSensors] = useState<boolean>(false);
   const [showBattery, setShowBattery] = useState<boolean>(false);
+  const [showServerLinks, setShowServerLinks] = useState<boolean>(false);
+  const [serverLinksRecentOnly, setServerLinksRecentOnly] = useState<boolean>(false);
   const [sensorMinDetections, setSensorMinDetections] = useState<number>(1);
   const [sensorUnitFilter, setSensorUnitFilter] = useState<string>(''); // comma-separated list of unit IDs
   const [sensorsByUnit, setSensorsByUnit] = useState<Record<string, { detectionCount:number; pingCount:number; lineVoltage:number; raw:any }>>({});
@@ -387,7 +390,7 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
     });
   };
 
-  // GPS overrides feature removed — no local overrides are loaded
+  // GPS overrides feature removed ��� no local overrides are loaded
 
   // Process logs to extract GPS data for all units
   const processGPSData = useCallback((logs: LogEntry[]): UnitGPSData[] => {
@@ -502,7 +505,7 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
         });
       }
     } else {
-      console.log(`📍 No GPS data for ${unitId}`);
+      console.log(`���� No GPS data for ${unitId}`);
     }
     });
 
@@ -524,15 +527,21 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
       const lat = rawLat != null ? Number(rawLat) : NaN;
       const lon = rawLon != null ? Number(rawLon) : NaN;
 
+      // Prefer Flask receipt time if present to avoid mismatches with dashboard recency
+      const tsStr = (log as any).server_received_at || (log as any).serverReceivedAt || log.time;
+      const ts = new Date(tsStr).getTime();
+      const isSystem = (log as any).msg?.type_ === 'SystemMessage';
+
       // Skip invalid zero coordinates
       if (serverId && !Number.isNaN(lat) && !Number.isNaN(lon) && !isZeroCoord(lat, lon)) {
         const existing = serverMap.get(serverId);
-        if (!existing || new Date(log.time).getTime() >= new Date(existing.lastSeen).getTime()) {
+        const existingTs = existing ? new Date(existing.lastSeen).getTime() : -Infinity;
+        if (!existing || ts >= existingTs) {
           serverMap.set(serverId, {
             id: serverId,
             latitude: lat,
             longitude: lon,
-            lastSeen: log.time,
+            lastSeen: tsStr,
             count: (existing?.count || 0) + 1,
           });
         } else {
@@ -543,14 +552,23 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
         if (log.origin?.id) {
           const key = `${log.origin.id}|${serverId}`;
           const existingLink = linkMap.get(key);
-          if (!existingLink || new Date(log.time).getTime() >= new Date(existingLink.time).getTime()) {
+          const existingLinkTs = existingLink ? new Date(existingLink.time).getTime() : -Infinity;
+          const lastSystemAt = (() => {
+            if (isSystem) return tsStr;
+            return existingLink?.lastSystemAt || undefined;
+          })();
+          if (!existingLink || ts >= existingLinkTs) {
             linkMap.set(key, {
               unitId: log.origin.id,
               serverId,
               serverLat: lat,
               serverLong: lon,
-              time: log.time,
+              time: tsStr,
+              lastSystemAt,
             });
+          } else if (isSystem && existingLink) {
+            // Update only lastSystemAt when a newer system message arrives
+            linkMap.set(key, { ...existingLink, lastSystemAt: tsStr });
           }
         }
       }
@@ -918,8 +936,14 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
     return () => {
       mountedRef.current = false;
       if (controllerRef.current) {
-        controllerRef.current.abort('Component unmounted');
-        controllerRef.current = null;
+        const reason = 'Component unmounted';
+        // In development, avoid aborting to prevent noisy fetch errors from dev tooling wrappers
+        if (import.meta.env && import.meta.env.DEV) {
+          controllerRef.current = null;
+        } else {
+          try { controllerRef.current.abort(reason); } catch {}
+          controllerRef.current = null;
+        }
       }
     };
   }, []);
@@ -1394,8 +1418,23 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
                   >
                     Battery (%)
                   </Button>
-                  <Button size="sm" variant="outline" disabled className="w-full">Wind Speed</Button>
-                  <Button size="sm" variant="outline" disabled className="w-full">Wave Height</Button>
+                  <Button
+                    variant={showServerLinks ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setShowServerLinks(s => !s)}
+                    className="w-full"
+                  >
+                    Server Links
+                  </Button>
+                  <Button
+                    variant={serverLinksRecentOnly ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setServerLinksRecentOnly(s => !s)}
+                    disabled={!showServerLinks}
+                    className="w-full"
+                  >
+                    Recent (3h)
+                  </Button>
                 </div>
 
                 {showBattery && (() => {
@@ -1534,13 +1573,21 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
                     );
                   })}
 
-                  {/* Unit-to-server links (recent) */}
-                  {links.map((link) => {
+                  {/* Unit-to-server links (dashed) */}
+                  {showServerLinks && links.map((link) => {
                     const unit = unitsGPSData.find(u => u.unitId === link.unitId);
                     if (!unit) return null;
 
                     // Skip links where either endpoint is invalid 0,0
                     if (isZeroCoord(unit.latestPosition.latitude, unit.latestPosition.longitude) || isZeroCoord(link.serverLat, link.serverLong)) return null;
+
+                    // If "Recent (3h)" is enabled, show only links with any message within recent window
+                    if (serverLinksRecentOnly) {
+                      const linkTs = new Date(link.time).getTime();
+                      if (!Number.isFinite(linkTs) || (Date.now() - linkTs) > RECENT_LINK_WINDOW_MS) {
+                        return null;
+                      }
+                    }
 
                     const positions: [number, number][] = [
                       [unit.latestPosition.latitude, unit.latestPosition.longitude],

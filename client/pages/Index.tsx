@@ -100,7 +100,7 @@ const getExternalLogsOverrideBase = (): string | null => {
   return null;
 };
 
-const directFetchExternalLogs = async (signal?: AbortSignal): Promise<Response> => {
+const directFetchExternalLogs = async (signal?: AbortSignal, limit?: number, sinceISO?: string): Promise<Response> => {
   const bases: string[] = [];
   const override = getExternalLogsOverrideBase();
   if (override) bases.push(override);
@@ -109,11 +109,15 @@ const directFetchExternalLogs = async (signal?: AbortSignal): Promise<Response> 
   const seen = new Set<string>();
   const unique = bases.filter(b => { if (seen.has(b)) return false; seen.add(b); return true; });
   let last: Response | null = null;
+  const params: string[] = [];
+  if (typeof limit === 'number' && Number.isFinite(limit)) params.push(`limit=${encodeURIComponent(String(limit))}`);
+  if (sinceISO) params.push(`since=${encodeURIComponent(sinceISO)}`);
+  const q = params.length ? `?${params.join('&')}` : '';
   for (const b of unique) {
     try {
       const ctrl = new AbortController();
       const to = setTimeout(() => ctrl.abort(), 5000);
-      const resp = await fetch(b.replace(/\/$/, '') + '/logs', { headers: { Accept: 'application/json' }, signal: signal ?? ctrl.signal, credentials: 'omit' });
+      const resp = await fetch(b.replace(/\/$/, '') + '/logs' + q, { headers: { Accept: 'application/json' }, signal: signal ?? ctrl.signal, credentials: 'omit' });
       clearTimeout(to);
       if (resp.ok) return resp;
       last = resp;
@@ -252,45 +256,49 @@ export default function Index() {
         }
       }, 7000);
 
-      // Race proxy vs direct (small stagger) and use first successful response
-      const proxyCtrl = new AbortController();
-      const directCtrl = new AbortController();
-      const proxyPromise = (async () => {
-        const r = await authenticatedGet("/api/external-logs", { signal: proxyCtrl.signal, cache: 'no-cache', headers: { 'X-Silent': '1' } });
-        if (!r.ok) throw new Error(`proxy ${r.status}`);
-        return { kind: 'proxy' as const, response: r };
+      // Try proxy and direct in parallel; avoid rejected promises and abort noise
+      const limitParam = encodeURIComponent(String(dashboardConfig?.logsConfig?.fetchLimit ?? 2000));
+      const sinceISO = localStorage.getItem('logsSinceISO') || '';
+      const sinceParam = sinceISO ? `&since=${encodeURIComponent(sinceISO)}` : '';
+
+      const startedAt = performance.now();
+      const proxyAttempt = (async () => {
+        const t0 = performance.now();
+        try {
+          const r = await authenticatedGet(`/api/external-logs?limit=${limitParam}${sinceParam}`, { cache: 'no-cache', headers: { 'X-Silent': '1' } });
+          const elapsed = Math.round(performance.now() - t0);
+          return { kind: 'proxy' as const, ok: r.ok, response: r, elapsed };
+        } catch (e) {
+          const elapsed = Math.round(performance.now() - t0);
+          return { kind: 'proxy' as const, ok: false, response: undefined as any, elapsed };
+        }
       })();
-      const directPromise = (async () => {
-        await new Promise(r => setTimeout(r, 300));
-        const r = await directFetchExternalLogs(directCtrl.signal);
-        if (!r || !r.ok) throw new Error('direct failed');
-        return { kind: 'direct' as const, response: r };
+
+      const directAttempt = (async () => {
+        const t0 = performance.now();
+        try {
+          await new Promise(r => setTimeout(r, 300));
+          const r = await directFetchExternalLogs(undefined, dashboardConfig?.logsConfig?.fetchLimit ?? 2000, sinceISO || undefined);
+          const elapsed = Math.round(performance.now() - t0);
+          return { kind: 'direct' as const, ok: !!r && r.ok, response: r, elapsed };
+        } catch (e) {
+          const elapsed = Math.round(performance.now() - t0);
+          return { kind: 'direct' as const, ok: false, response: undefined as any, elapsed };
+        }
       })();
-      let winner;
-      try {
-        winner = await Promise.any([proxyPromise, directPromise]);
-      } catch {
-        throw new Error('Both proxy and direct log fetch failed');
+
+      const settled = await Promise.allSettled([proxyAttempt, directAttempt]);
+      const results = settled
+        .map(s => (s.status === 'fulfilled' ? s.value : null))
+        .filter(Boolean) as Array<{ kind: 'proxy'|'direct'; ok: boolean; response: Response; elapsed: number }>;
+
+      // Choose first successful by lowest elapsed
+      const okResults = results.filter(r => r.ok);
+      if (okResults.length === 0) {
+        throw new Error('No successful response from proxy or direct');
       }
-      // Abort the non-winner and attach a catch to swallow the intentional AbortError
-      if (winner.kind === 'proxy') {
-        directCtrl.abort('proxy won');
-        // Swallow expected abort rejection from the direct fetch
-        directPromise.catch((err) => {
-          if (err && typeof err === 'object' && (err as any).name === 'AbortError') return;
-          if (err instanceof Error && /direct failed/i.test(err.message)) return;
-          console.warn('[direct fetch]', err);
-        });
-      } else {
-        proxyCtrl.abort('direct won');
-        // Swallow expected abort rejection from the proxy fetch
-        proxyPromise.catch((err) => {
-          if (err && typeof err === 'object' && (err as any).name === 'AbortError') return;
-          if (err instanceof Error && /proxy\s+\d+/i.test(err.message)) return;
-          console.warn('[proxy fetch]', err);
-        });
-      }
-      const response = winner.response;
+      okResults.sort((a, b) => a.elapsed - b.elapsed);
+      const response = okResults[0].response;
       // Response received successfully
 
       // Clear timeout on successful response
@@ -311,13 +319,44 @@ export default function Index() {
 
       const data = await response.json();
       const allLogs = Array.isArray(data) ? data : [];
-      const allLogsLimited = allLogs.slice(0, 2000);
+      const limit = dashboardConfig?.logsConfig?.fetchLimit ?? 2000;
+
+      // Update since cursor (use latest server_received_at)
+      try {
+        const newestTs = allLogs.reduce((max: number, l: any) => {
+          const t = new Date(l.server_received_at || l.time).getTime();
+          return Number.isFinite(t) ? Math.max(max, t) : max;
+        }, 0);
+        if (newestTs > 0) {
+          localStorage.setItem('logsSinceISO', new Date(newestTs).toISOString());
+        }
+      } catch {}
+
+      // Merge incrementally if since was used; otherwise use fresh limited set
+      const existingLogs: LogEntry[] = Array.isArray(logs) ? logs : [];
+      let finalLogs: LogEntry[];
+      const usedSince = Boolean(localStorage.getItem('logsSinceISO'));
+      if (usedSince && existingLogs.length > 0) {
+        const combined = ([] as any[]).concat(allLogs as any[], existingLogs as any[]);
+        const seen = new Set<string>();
+        const unique = combined.filter((l: any) => {
+          const key = `${l.server_received_at || l.time}|${l.origin?.id || ''}|${l.msg?.type_ || ''}`;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        }).sort((a: any, b: any) => new Date(b.server_received_at || b.time).getTime() - new Date(a.server_received_at || a.time).getTime())
+          .slice(0, limit);
+        finalLogs = unique as LogEntry[];
+      } else {
+        finalLogs = (allLogs as LogEntry[]).slice(0, limit);
+      }
 
       // Process received log data
 
       // Show sample of latest real logs for debugging
-      if (allLogsLimited.length > 0) {
-        const latestLogs = allLogsLimited
+      if (finalLogs.length > 0) {
+        const latestLogs = finalLogs
+          .slice(0, 50)
           .sort((a, b) => new Date(b.server_received_at || b.time).getTime() - new Date(a.server_received_at || a.time).getTime())
           .slice(0, 5);
         console.log("🔍 [LATEST 5 REAL LOGS]", new Date().toLocaleTimeString());
@@ -328,16 +367,16 @@ export default function Index() {
         console.log("📭 [NO DATA] Flask server not providing any logs");
       }
 
-      setLogs(allLogs);
+      setLogs(finalLogs);
 
       // Process units (only equipment units)
       const unitMap = new Map<string, UnitStatus>();
       const unitMessageCounts = new Map<string, number>();
 
-      console.log("📊 [PROCESSING START]", new Date().toLocaleTimeString(), "- Processing", allLogsLimited.length, "log entries...");
+      console.log("📊 [PROCESSING START]", new Date().toLocaleTimeString(), "- Processing", finalLogs.length, "log entries...");
 
       // First pass: count all messages per unit
-      allLogsLimited.forEach(log => {
+      finalLogs.forEach(log => {
         if (log.origin?.id && isEquipmentUnit(log.origin.id)) {
           const unitId = log.origin.id;
           unitMessageCounts.set(unitId, (unitMessageCounts.get(unitId) || 0) + 1);
@@ -345,7 +384,7 @@ export default function Index() {
       });
 
       // Second pass: find latest message per unit
-      allLogsLimited.forEach(log => {
+      finalLogs.forEach(log => {
         if (log.origin?.id && isEquipmentUnit(log.origin.id)) {
           const unitId = log.origin.id;
           const unitType = getUnitType(unitId);
@@ -404,7 +443,7 @@ export default function Index() {
         console.log("⏱️ [TIMING] Complete fetch cycle took", Math.round(performance.now() - fetchStartTime), "ms");
 
         // Show status based on actual data availability
-        if (allLogsLimited.length === 0) {
+        if (finalLogs.length === 0) {
           setError("No real data available - Flask server required. Start with: python3 flask_server.py");
         } else {
           // Clear any existing errors on successful real connection
@@ -538,7 +577,7 @@ export default function Index() {
         clearTimeout(timeoutId);
       }
     }
-  }, []);
+  }, [dashboardConfig?.logsConfig?.fetchLimit]);
 
   // External log server health check
   const checkExternalHealth = useCallback(async () => {

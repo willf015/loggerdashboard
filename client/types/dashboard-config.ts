@@ -7,6 +7,9 @@ export interface BatteryConfig {
     low: { min: number; max: number; percentage: number }; // ~25%
     critical: { max: number; percentage: number }; // 0%
   };
+  voltageToPercentMap?: Array<{ voltage: number; percent: number }>;
+  chargeThreshold?: number;
+  deadCutoff?: number;
 }
 
 export interface ActivityTimeoutConfig {
@@ -45,14 +48,41 @@ export interface DashboardConfig {
   };
   batteryConfig: BatteryConfig;
   activityTimeoutConfig: ActivityTimeoutConfig;
+  logsConfig?: {
+    fetchLimit: number;
+  };
 }
 
 // Battery percentage calculation function
 export const calculateBatteryPercentage = (voltage: number, config: BatteryConfig): number | null => {
   if (!config.enabled || voltage <= 0) return null;
 
-  const { voltageRanges } = config;
+  const mapping = config.voltageToPercentMap && config.voltageToPercentMap.length >= 2
+    ? [...config.voltageToPercentMap].sort((a, b) => a.voltage - b.voltage)
+    : null;
 
+  if (mapping) {
+    const deadCutoff = typeof config.deadCutoff === 'number' ? config.deadCutoff : mapping[0].voltage;
+    if (voltage <= deadCutoff) return 0;
+
+    const min = mapping[0];
+    const max = mapping[mapping.length - 1];
+
+    if (voltage <= min.voltage) return Math.max(0, Math.min(100, min.percent));
+    if (voltage >= max.voltage) return Math.max(0, Math.min(100, max.percent));
+
+    for (let i = 0; i < mapping.length - 1; i++) {
+      const a = mapping[i];
+      const b = mapping[i + 1];
+      if (voltage >= a.voltage && voltage <= b.voltage) {
+        const t = (voltage - a.voltage) / (b.voltage - a.voltage);
+        const pct = a.percent + t * (b.percent - a.percent);
+        return Math.max(0, Math.min(100, pct));
+      }
+    }
+  }
+
+  const { voltageRanges } = config;
   if (voltage >= voltageRanges.full.min && voltage <= voltageRanges.full.max) {
     return voltageRanges.full.percentage;
   } else if (voltage >= voltageRanges.high.min && voltage <= voltageRanges.high.max) {
@@ -64,9 +94,8 @@ export const calculateBatteryPercentage = (voltage: number, config: BatteryConfi
   } else if (voltage <= voltageRanges.critical.max) {
     return voltageRanges.critical.percentage;
   } else if (voltage > voltageRanges.full.max) {
-    return 100; // Over-charged
+    return 100;
   } else {
-    // Linear interpolation between ranges
     if (voltage > voltageRanges.high.max && voltage < voltageRanges.full.min) {
       return 75 + ((voltage - voltageRanges.high.max) / (voltageRanges.full.min - voltageRanges.high.max)) * 25;
     } else if (voltage > voltageRanges.medium.max && voltage < voltageRanges.high.min) {
@@ -91,6 +120,9 @@ export const DEFAULT_DASHBOARD_CONFIG: DashboardConfig = {
   activityTimeoutConfig: {
     yellowThresholdMinutes: 15, // Show yellow warning after 15 minutes
     redThresholdMinutes: 30,    // Show red inactive after 30 minutes
+  },
+  logsConfig: {
+    fetchLimit: 2000,
   },
   unitGroups: [
     {
@@ -157,12 +189,27 @@ export const DEFAULT_DASHBOARD_CONFIG: DashboardConfig = {
   batteryConfig: {
     enabled: true,
     voltageRanges: {
-      full: { min: 12.7, max: 12.9, percentage: 100 }, // 100% (Full)
-      high: { min: 12.4, max: 12.5, percentage: 75 },  // ~75%
-      medium: { min: 12.1, max: 12.2, percentage: 50 }, // ~50%
-      low: { min: 11.8, max: 11.9, percentage: 25 },    // ~25%
-      critical: { max: 11.6, percentage: 0 },           // 0% (Drained)
+      full: { min: 12.7, max: 12.9, percentage: 100 },
+      high: { min: 12.4, max: 12.5, percentage: 75 },
+      medium: { min: 12.1, max: 12.2, percentage: 50 },
+      low: { min: 11.8, max: 11.9, percentage: 25 },
+      critical: { max: 11.6, percentage: 0 },
     },
+    voltageToPercentMap: [
+      { percent: 0, voltage: 10.7 },
+      { percent: 10, voltage: 11.5 },
+      { percent: 20, voltage: 11.75 },
+      { percent: 30, voltage: 11.95 },
+      { percent: 40, voltage: 12.12 },
+      { percent: 50, voltage: 12.27 },
+      { percent: 60, voltage: 12.42 },
+      { percent: 70, voltage: 12.56 },
+      { percent: 80, voltage: 12.69 },
+      { percent: 90, voltage: 12.82 },
+      { percent: 100, voltage: 12.9 }
+    ],
+    chargeThreshold: 12.9,
+    deadCutoff: 10.7,
   },
 };
 
@@ -201,4 +248,10 @@ export function interpolateColor(startColor: string, endColor: string, progress:
   const b = Math.round(b1 + (b2 - b1) * progress);
   
   return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
+}
+
+export function isBatteryCharging(voltage: number | null | undefined, config: BatteryConfig): boolean {
+  if (voltage == null || Number.isNaN(Number(voltage))) return false;
+  const threshold = typeof config.chargeThreshold === 'number' ? config.chargeThreshold : config.voltageRanges.full.max;
+  return Number(voltage) > threshold;
 }

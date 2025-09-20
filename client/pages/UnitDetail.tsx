@@ -410,7 +410,7 @@ export default function UnitDetail() {
       const timeout = setTimeout(() => controller.abort('Request timeout'), 10000);
       let response: Response;
       try {
-        response = await authenticatedGet("/api/external-logs", { signal: controller.signal, cache: 'no-cache' });
+        response = await authenticatedGet("/api/external-logs", { signal: controller.signal, cache: 'no-cache', headers: { 'X-Silent': '1' } });
       } catch (e) {
         console.warn('UnitDetail: network fetch failed, continuing with empty data', e);
         // Construct an empty response-like object
@@ -932,6 +932,8 @@ export default function UnitDetail() {
 
                         const getBatteryStatus = (percentage: number | null) => {
                           if (percentage === null) return 'Unknown';
+                          const chargeThreshold = dashboardConfig.batteryConfig.chargeThreshold ?? dashboardConfig.batteryConfig.voltageRanges.full.max;
+                          if (latestVoltage.battery > chargeThreshold) return 'Charging';
                           if (percentage >= 75) return 'Good';
                           if (percentage >= 50) return 'Fair';
                           if (percentage >= 25) return 'Low';

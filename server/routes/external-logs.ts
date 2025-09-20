@@ -8,8 +8,19 @@ export const getExternalLogs: RequestHandler = async (req, res) => {
   console.log("📍 Request method:", req.method);
 
   let externalServerUrl = process.env.EXTERNAL_LOG_SERVER_URL || "http://127.0.0.1:3000/logs";
-  if (!externalServerUrl.includes('?') && /\/logs(\/?$)/.test(externalServerUrl)) {
-    externalServerUrl += '?limit=2000';
+  try {
+    const url = new URL(externalServerUrl);
+    // Forward limit and since from client if present; default limit 2000
+    const limit = (req.query.limit as string) || url.searchParams.get('limit') || '2000';
+    url.searchParams.set('limit', String(limit));
+    if (typeof req.query.since === 'string' && req.query.since) {
+      url.searchParams.set('since', req.query.since);
+    }
+    externalServerUrl = url.toString();
+  } catch {
+    if (!externalServerUrl.includes('?') && /\/logs(\/?$)/.test(externalServerUrl)) {
+      externalServerUrl += '?limit=2000';
+    }
   }
 
   try {

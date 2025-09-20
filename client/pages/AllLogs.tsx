@@ -144,7 +144,7 @@ export default function AllLogs() {
       }, 15000);
 
       try {
-        const response = await authenticatedGet('/api/external-logs', { signal: controller.signal, cache: 'no-cache' });
+        const response = await authenticatedGet('/api/external-logs', { signal: controller.signal, cache: 'no-cache', headers: { 'X-Silent': '1' } });
 
         clearTimeout(timeoutId);
 

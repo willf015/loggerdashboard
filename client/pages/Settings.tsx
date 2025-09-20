@@ -170,7 +170,7 @@ export default function Settings() {
   const fetchLogs = async () => {
     setLoadingLogs(true);
     try {
-      const response = await authenticatedGet("/api/external-logs");
+      const response = await authenticatedGet("/api/external-logs", { headers: { 'X-Silent': '1' } });
       const data = await handleApiResponse<any[]>(response);
       setLogs(Array.isArray(data) ? data : []);
     } catch (error) {
@@ -280,6 +280,31 @@ export default function Settings() {
                   onChange={(e) => updateConfig({ fadeTimeoutMinutes: parseInt(e.target.value, 10) })}
                   className="w-full h-1 bg-slate-200 dark:bg-slate-600 rounded-lg appearance-none cursor-pointer"
                 />
+              </div>
+            </Card>
+
+            {/* Logs to Fetch */}
+            <Card className="p-3">
+              <div className="space-y-2">
+                <div className="flex items-center space-x-2">
+                  <RefreshCw className="w-4 h-4" />
+                  <Label className="text-sm font-medium">Logs to Fetch</Label>
+                </div>
+                <div className="flex items-center space-x-2">
+                  <Input
+                    type="number"
+                    min={100}
+                    max={50000}
+                    step={100}
+                    value={dashboardConfig.logsConfig?.fetchLimit ?? 2000}
+                    onChange={(e) => {
+                      const v = parseInt(e.target.value, 10);
+                      if (!isNaN(v)) updateConfig({ logsConfig: { fetchLimit: Math.max(100, Math.min(50000, v)) } });
+                    }}
+                    className="h-8 w-36"
+                  />
+                  <span className="text-xs text-muted-foreground">Number of latest logs to process in the dashboard</span>
+                </div>
               </div>
             </Card>
 
