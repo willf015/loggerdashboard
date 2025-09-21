@@ -6,6 +6,8 @@ import { Input } from "@/components/ui/input";
 // Deck/3D view removed — provide a harmless stub so existing conditional branches remain valid
 const DeckMapViewLoader = (_props: any) => null;
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Switch } from "@/components/ui/switch";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap, Tooltip } from 'react-leaflet';
 
@@ -136,7 +138,7 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
   // GPS overrides feature removed per request
   const [servers, setServers] = useState<ServerNode[]>([]);
   const [links, setLinks] = useState<UnitToServerLink[]>([]);
-  const [showTracks, setShowTracks] = useState(true);
+  const [showTracks, setShowTracks] = useState(false);
 
   // Sync shared icons from server on mount so getUnitIcon has local cache
   useEffect(() => {
@@ -170,6 +172,8 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
   const [showBattery, setShowBattery] = useState<boolean>(false);
   const [showServerLinks, setShowServerLinks] = useState<boolean>(false);
   const [serverLinksRecentOnly, setServerLinksRecentOnly] = useState<boolean>(false);
+  const [showUnitStatus, setShowUnitStatus] = useState<boolean>(true);
+  const [satelliteView, setSatelliteView] = useState<boolean>(false);
   const [sensorMinDetections, setSensorMinDetections] = useState<number>(1);
   const [sensorUnitFilter, setSensorUnitFilter] = useState<string>(''); // comma-separated list of unit IDs
   const [sensorsByUnit, setSensorsByUnit] = useState<Record<string, { detectionCount:number; pingCount:number; lineVoltage:number; raw:any }>>({});
@@ -277,12 +281,26 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
     }
   };
 
+  // Compute status border color from last activity time
+  const getUnitStatusBorderColor = (timeStr: string): string => {
+    try {
+      const ageMs = Date.now() - new Date(timeStr).getTime();
+      const yellowMs = (DEFAULT_DASHBOARD_CONFIG.activityTimeoutConfig?.yellowThresholdMinutes || 15) * 60 * 1000;
+      const redMs = (DEFAULT_DASHBOARD_CONFIG.activityTimeoutConfig?.redThresholdMinutes || 30) * 60 * 1000;
+      if (ageMs < yellowMs) return '#10b981';
+      if (ageMs < redMs) return '#f59e0b';
+      return '#ef4444';
+    } catch {
+      return '#10b981';
+    }
+  };
+
   // Create custom markers for different unit types; now prefers dashboard/unit icons
-  const createUnitIcon = (unitType: 'drifter' | 'buoy' | 'shore-station', isRecent: boolean = true, isOverride: boolean = false, unitId?: string) => {
+  const createUnitIcon = (unitType: 'drifter' | 'buoy' | 'shore-station', isRecent: boolean = true, isOverride: boolean = false, unitId?: string, statusBorderColor?: string) => {
     const color = unitType === 'buoy' ? '#3b82f6' : (unitType === 'drifter' ? '#16a34a' : '#8b5cf6'); // blue buoys, green drifters, purple shore
 
     // Different styling for override positions
-    const borderColor = isOverride ? '#f59e0b' : 'white'; // orange border for overrides
+    const borderColor = isOverride ? '#f59e0b' : (statusBorderColor || '#10b981');
     const borderWidth = isOverride ? '4px' : '3px';
     const letter = unitType === 'buoy' ? 'B' : (unitType === 'drifter' ? 'D' : 'S');
     const displayLetter = isOverride ? '!' : letter; // Show exclamation for overrides
@@ -1394,123 +1412,132 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
 
             {/* Left interactive panel (over map) */}
             <Card className="hidden md:flex w-72 flex-shrink-0 flex-col h-full rounded-xl shadow-md ring-1 ring-slate-200 dark:ring-slate-700 bg-white/80 dark:bg-slate-900/70 backdrop-blur">
-              <CardHeader className="p-3">
-                <div className="flex items-center justify-between">
-                  <div className="text-sm font-semibold">Sensor Parameters</div>
-                  <div className="text-xs text-slate-500">Demo</div>
-                </div>
-              </CardHeader>
-              <CardContent className="p-3 space-y-3 flex flex-col h-full">
-                <div className="grid grid-cols-2 gap-2">
-                  <Button
-                    variant={showSensors ? 'default' : 'outline'}
-                    size="sm"
-                    onClick={() => setShowSensors(s => !s)}
-                    className="w-full"
-                  >
-                    Rx-LIVE
-                  </Button>
-                  <Button
-                    variant={showBattery ? 'default' : 'outline'}
-                    size="sm"
-                    onClick={() => setShowBattery(s => !s)}
-                    className="w-full"
-                  >
-                    Battery (%)
-                  </Button>
-                  <Button
-                    variant={showServerLinks ? 'default' : 'outline'}
-                    size="sm"
-                    onClick={() => setShowServerLinks(s => !s)}
-                    className="w-full"
-                  >
-                    Server Links
-                  </Button>
-                  <Button
-                    variant={serverLinksRecentOnly ? 'default' : 'outline'}
-                    size="sm"
-                    onClick={() => setServerLinksRecentOnly(s => !s)}
-                    disabled={!showServerLinks}
-                    className="w-full"
-                  >
-                    Recent (3h)
-                  </Button>
-                </div>
-
-                {showBattery && (() => {
-                  const batteryUnits = Object.entries(sensorsByUnit || {}).map(([id, s]) => {
-                    const bp = s?.raw?.battery_percent != null ? Number(s.raw.battery_percent) : null;
-                    const lv = s?.raw?.battery != null ? Number(s.raw.battery) : (s?.raw?.line_voltage != null ? Number(s.raw.line_voltage) : (s?.lineVoltage != null ? Number(s.lineVoltage) : null));
-                    let pct: number | null = null;
-                    if (bp != null && !Number.isNaN(bp)) pct = Math.round(bp);
-                    else if (lv != null && !Number.isNaN(lv)) {
-                      const calc = calculateBatteryPercentage(lv, DEFAULT_DASHBOARD_CONFIG.batteryConfig);
-                      pct = calc != null ? Math.round(calc) : null;
-                    }
-                    return { id, bp, lv, pct };
-                  }).filter(u => u.pct != null);
-
-                  // Additional diagnostics from raw logs
-                  const logsData: any[] = (logsRef && logsRef.current) ? logsRef.current : [];
-                  const voltageMsgUnits = new Set<string>();
-                  const rxLiveUnits = new Set<string>();
-                  try {
-                    logsData.forEach(l => {
-                      if (!l || !l.msg || !l.origin?.id) return;
-                      const id = l.origin.id;
-                      if (l.msg.type_ === 'VoltageMessage' && l.msg.battery != null) voltageMsgUnits.add(id);
-                      if (l.msg.line_voltage != null || l.msg.battery_percent != null || l.msg.battery != null) voltageMsgUnits.add(id);
-                      if (l.msg.type_ === 'RxLiveStatusMessage') rxLiveUnits.add(id);
-                    });
-                  } catch (e) { /* ignore */ }
-
-                  return (
-                    <div className="text-sm">
-                      <div className="font-medium">Units with battery data: {batteryUnits.length}</div>
-                      <div className="max-h-24 overflow-auto mt-1 text-xs text-slate-700 dark:text-slate-300">
-                        {batteryUnits.length === 0 && <div className="text-xs text-slate-500">No battery data found in recent logs.</div>}
-                        {batteryUnits.slice(0,20).map(u => (
-                          <div key={u.id} className="py-0.5">{u.id}: {u.bp != null ? `${Math.round(u.bp)}%` : `${u.lv?.toFixed(2)}V (${u.pct}%)`}</div>
-                        ))}
-                      </div>
-
-                      <div className="mt-2 text-xs text-slate-500">
-                        <div>Voltage messages seen in logs: {Array.from(voltageMsgUnits).join(', ') || 'None'}</div>
-                        <div>Rx-LIVE messages seen in logs: {Array.from(rxLiveUnits).join(', ') || 'None'}</div>
-                      </div>
-
+              <Tabs defaultValue="units" className="flex flex-col h-full w-full">
+                <CardHeader className="p-3">
+                  <TabsList className="w-full grid grid-cols-3 gap-2 bg-muted p-1 rounded-md">
+                    <TabsTrigger className="rounded-md border border-slate-200 dark:border-slate-700 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground" value="units">Units</TabsTrigger>
+                    <TabsTrigger className="rounded-md border border-slate-200 dark:border-slate-700 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground" value="sensors">Sensors</TabsTrigger>
+                    <TabsTrigger className="rounded-md border border-slate-200 dark:border-slate-700 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground" value="visuals">Visuals</TabsTrigger>
+                  </TabsList>
+                </CardHeader>
+                <CardContent className="p-3 space-y-3 flex-1 overflow-hidden">
+                  <TabsContent value="units" className="space-y-3 h-full">
+                    <div>
+                      <Input placeholder="Search units" value={unitSearch} onChange={(e)=> setUnitSearch(e.target.value)} />
                     </div>
-                  );
-                })()}
-
-                <div>
-                  <Input placeholder="Search units" value={unitSearch} onChange={(e)=> setUnitSearch(e.target.value)} />
-                </div>
-
-                <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
-                  <div>Total <div className="font-medium">{unitsGPSData.length}</div></div>
-                  <div>Online <div className="font-medium">{unitsGPSData.filter(u=> isRecentPosition(u.latestPosition.time)).length}</div></div>
-                  <div>Offline <div className="font-medium">{Math.max(0, unitsGPSData.length - unitsGPSData.filter(u=> isRecentPosition(u.latestPosition.time)).length)}</div></div>
-                </div>
-
-                <div className="flex-1 overflow-auto px-2 space-y-1">
-                  {unitsGPSData.filter(u => {
-                    if (!unitSearch) return true;
-                    const s = unitSearch.toLowerCase();
-                    return u.unitId.toLowerCase().includes(s) || getUnitDisplayName(u.unitId).toLowerCase().includes(s);
-                  }).slice(0,12).map(u => (
-                    <div key={u.unitId} className="flex items-center justify-between p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer" onClick={() => { if (mapRef.current) mapRef.current.flyTo([u.latestPosition.latitude, u.latestPosition.longitude], 14, { duration: 0.6 }); }}>
-                      <div>
-                        <div className="text-sm font-medium">{u.unitId}</div>
-                        <div className="text-xs text-slate-500">{new Date(u.latestPosition.time).toLocaleTimeString()}</div>
-                      </div>
-                      <div className="text-xs text-slate-600">
-                        {getBriefForUnit(u.unitId)}
-                      </div>
+                    <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
+                      <div>Total <div className="font-medium">{unitsGPSData.length}</div></div>
+                      <div>Online <div className="font-medium">{unitsGPSData.filter(u=> isRecentPosition(u.latestPosition.time)).length}</div></div>
+                      <div>Offline <div className="font-medium">{Math.max(0, unitsGPSData.length - unitsGPSData.filter(u=> isRecentPosition(u.latestPosition.time)).length)}</div></div>
                     </div>
-                  ))}
-                </div>
-              </CardContent>
+                    <div className="flex-1 overflow-auto px-2 space-y-1">
+                      {unitsGPSData.filter(u => {
+                        if (!unitSearch) return true;
+                        const s = unitSearch.toLowerCase();
+                        return u.unitId.toLowerCase().includes(s) || getUnitDisplayName(u.unitId).toLowerCase().includes(s);
+                      }).slice(0,12).map(u => (
+                        <div key={u.unitId} className="flex items-center justify-between p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer" onClick={() => { if (mapRef.current) mapRef.current.flyTo([u.latestPosition.latitude, u.latestPosition.longitude], 14, { duration: 0.6 }); }}>
+                          <div>
+                            <div className="text-sm font-medium">{u.unitId}</div>
+                            <div className="text-xs text-slate-500">{new Date(u.latestPosition.time).toLocaleTimeString()}</div>
+                          </div>
+                          <div className="text-xs text-slate-600">
+                            {getBriefForUnit(u.unitId)}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </TabsContent>
+
+                  <TabsContent value="sensors" className="space-y-3">
+                    <div className="grid grid-cols-2 gap-2">
+                      <Button
+                        variant={showSensors ? 'default' : 'outline'}
+                        size="sm"
+                        onClick={() => setShowSensors(s => !s)}
+                        className="w-full"
+                      >
+                        Rx-LIVE
+                      </Button>
+                      <Button
+                        variant={showBattery ? 'default' : 'outline'}
+                        size="sm"
+                        onClick={() => setShowBattery(s => !s)}
+                        className="w-full"
+                      >
+                        Battery (%)
+                      </Button>
+                    </div>
+
+                    {showBattery && (() => {
+                      const batteryUnits = Object.entries(sensorsByUnit || {}).map(([id, s]) => {
+                        const bp = s?.raw?.battery_percent != null ? Number(s.raw.battery_percent) : null;
+                        const lv = s?.raw?.battery != null ? Number(s.raw.battery) : (s?.raw?.line_voltage != null ? Number(s.raw.line_voltage) : (s?.lineVoltage != null ? Number(s.lineVoltage) : null));
+                        let pct: number | null = null;
+                        if (bp != null && !Number.isNaN(bp)) pct = Math.round(bp);
+                        else if (lv != null && !Number.isNaN(lv)) {
+                          const calc = calculateBatteryPercentage(lv, DEFAULT_DASHBOARD_CONFIG.batteryConfig);
+                          pct = calc != null ? Math.round(calc) : null;
+                        }
+                        return { id, bp, lv, pct };
+                      }).filter(u => u.pct != null);
+
+                      const logsData: any[] = (logsRef && logsRef.current) ? logsRef.current : [];
+                      const voltageMsgUnits = new Set<string>();
+                      const rxLiveUnits = new Set<string>();
+                      try {
+                        logsData.forEach(l => {
+                          if (!l || !l.msg || !l.origin?.id) return;
+                          const id = l.origin.id;
+                          if (l.msg.type_ === 'VoltageMessage' && l.msg.battery != null) voltageMsgUnits.add(id);
+                          if (l.msg.line_voltage != null || l.msg.battery_percent != null || l.msg.battery != null) voltageMsgUnits.add(id);
+                          if (l.msg.type_ === 'RxLiveStatusMessage') rxLiveUnits.add(id);
+                        });
+                      } catch (e) { }
+
+                      return (
+                        <div className="text-sm">
+                          <div className="font-medium">Units with battery data: {batteryUnits.length}</div>
+                          <div className="max-h-24 overflow-auto mt-1 text-xs text-slate-700 dark:text-slate-300">
+                            {batteryUnits.length === 0 && <div className="text-xs text-slate-500">No battery data found in recent logs.</div>}
+                            {batteryUnits.slice(0,20).map(u => (
+                              <div key={u.id} className="py-0.5">{u.id}: {u.bp != null ? `${Math.round(u.bp)}%` : `${u.lv?.toFixed(2)}V (${u.pct}%)`}</div>
+                            ))}
+                          </div>
+
+                          <div className="mt-2 text-xs text-slate-500">
+                            <div>Voltage messages seen in logs: {Array.from(voltageMsgUnits).join(', ') || 'None'}</div>
+                            <div>Rx-LIVE messages seen in logs: {Array.from(rxLiveUnits).join(', ') || 'None'}</div>
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </TabsContent>
+
+                  <TabsContent value="visuals" className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="text-sm">Satellite imagery</div>
+                      <Switch checked={satelliteView} onCheckedChange={setSatelliteView} />
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <div className="text-sm">Unit status</div>
+                      <Switch checked={showUnitStatus} onCheckedChange={setShowUnitStatus} />
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <div className="text-sm">Show GPS tracks</div>
+                      <Switch checked={showTracks} onCheckedChange={setShowTracks} />
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <div className="text-sm">Show server links</div>
+                      <Switch checked={showServerLinks} onCheckedChange={setShowServerLinks} />
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <div className="text-sm">Recent (3h)</div>
+                      <Switch checked={serverLinksRecentOnly} onCheckedChange={setServerLinksRecentOnly} disabled={!showServerLinks} />
+                    </div>
+                  </TabsContent>
+                </CardContent>
+              </Tabs>
             </Card>
 
 
@@ -1545,10 +1572,17 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
                   } catch(e) { console.error('MapView: error running queued replays', e); }
                 }}
                 >
-                  <TileLayer
-                    attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
-                    url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
-                  />
+                  {satelliteView ? (
+                    <TileLayer
+                      attribution='Tiles &copy; Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community'
+                      url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+                    />
+                  ) : (
+                    <TileLayer
+                      attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+                      url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
+                    />
+                  )}
 
                   <MapReady mapRef={mapRef} pendingReplayRef={pendingReplayRef} />
 
@@ -1612,7 +1646,8 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
 
                     const isRecent = isRecentPosition(unit.latestPosition.time);
                     const isOverride = unit.latestPosition.isOverride || false;
-                    const icon = createUnitIcon(unit.unitType, isRecent, isOverride, unit.unitId);
+                    const statusBorderColor = showUnitStatus ? getUnitStatusBorderColor(unit.latestPosition.time) : 'white';
+                    const icon = createUnitIcon(unit.unitType, isRecent, isOverride, unit.unitId, statusBorderColor);
 
                     return (
                       <React.Fragment key={unit.unitId}>
