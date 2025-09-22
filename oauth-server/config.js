@@ -73,6 +73,17 @@ const config = {
         description: 'Default client for your application',
         createdBy: 'system'
       }
+    },
+    {
+      clientId: 'demo',
+      clientSecret: 'demo-secret-2025',
+      name: 'Demo Client',
+      scopes: ['read', 'write', 'admin'],
+      metadata: {
+        description: 'Demo client with extended token expiry',
+        createdBy: 'system',
+        tokenExpiresInSec: 14400
+      }
     }
   ],
 

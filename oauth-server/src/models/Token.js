@@ -8,6 +8,13 @@ const tokens = new Map();
 export class TokenService {
   // Generate access token
   static generateAccessToken(client, scopes = []) {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const metaExpiry = client && client.metadata && typeof client.metadata.tokenExpiresInSec === 'number'
+      ? client.metadata.tokenExpiresInSec
+      : null;
+    const envExpiry = parseInt(process.env.ACCESS_TOKEN_EXPIRES_IN || '3600');
+    const expiresInSec = Number.isFinite(metaExpiry) && metaExpiry > 0 ? metaExpiry : envExpiry;
+
     const payload = {
       sub: client.clientId,
       client_id: client.clientId,
@@ -15,8 +22,8 @@ export class TokenService {
       scope: scopes.join(' '),
       aud: process.env.JWT_AUDIENCE || 'tide-dashboard',
       iss: process.env.JWT_ISSUER || 'tide-oauth-server',
-      iat: Math.floor(Date.now() / 1000),
-      exp: Math.floor(Date.now() / 1000) + parseInt(process.env.ACCESS_TOKEN_EXPIRES_IN || '3600'),
+      iat: nowSec,
+      exp: nowSec + expiresInSec,
       jti: uuidv4()
     };
 
@@ -36,13 +43,13 @@ export class TokenService {
     };
 
     tokens.set(payload.jti, tokenInfo);
-    
+
     logger.info(`Generated access token for client: ${client.clientId}`);
 
     return {
       access_token: token,
       token_type: 'Bearer',
-      expires_in: parseInt(process.env.ACCESS_TOKEN_EXPIRES_IN || '3600'),
+      expires_in: expiresInSec,
       scope: scopes.join(' '),
       jti: payload.jti
     };

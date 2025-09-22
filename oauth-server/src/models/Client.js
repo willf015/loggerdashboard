@@ -1,6 +1,7 @@
 import bcrypt from 'bcrypt';
 import { v4 as uuidv4 } from 'uuid';
 import { logger } from '../utils/logger.js';
+import { getConfig } from '../../config.js';
 
 // In-memory client storage (use database in production)
 const clients = new Map();
@@ -132,21 +133,21 @@ export class ClientService {
 
   // Initialize default clients
   static initializeDefaultClients() {
-    // Create default client for TIDE Dashboard
-    const defaultClientId = process.env.DEFAULT_CLIENT_ID || 'tide';
-    const defaultClientSecret = process.env.DEFAULT_CLIENT_SECRET || 'tide-secret-2025';
-    
-    if (!clients.has(defaultClientId)) {
-      const defaultClient = new Client(
-        defaultClientId,
-        defaultClientSecret,
-        'TIDE Dashboard',
-        ['read', 'write', 'admin'],
-        { description: 'Default client for TIDE Dashboard application' }
-      );
-      
-      clients.set(defaultClientId, defaultClient);
-      logger.info(`Initialized default client: ${defaultClientId}`);
+    // Initialize clients defined in config.defaultClients
+    const { defaultClients } = getConfig();
+    if (Array.isArray(defaultClients)) {
+      for (const c of defaultClients) {
+        const id = c.clientId;
+        const secret = c.clientSecret;
+        const name = c.name || id;
+        const scopes = Array.isArray(c.scopes) ? c.scopes : ['read'];
+        const metadata = c.metadata || {};
+        if (!clients.has(id)) {
+          const client = new Client(id, secret, name, scopes, metadata);
+          clients.set(id, client);
+          logger.info(`Initialized default client: ${id}`);
+        }
+      }
     }
 
     // Create example API client
@@ -158,7 +159,7 @@ export class ClientService {
         ['read'],
         { description: 'Example client for API access' }
       );
-      
+
       clients.set('api-client-example', apiClient);
       logger.info('Initialized example API client');
     }
