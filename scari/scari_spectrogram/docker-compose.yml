@@ -1,0 +1,22 @@
+services:
+  scari_spec:
+    platform: linux/arm64/v8
+    build:
+      context: ../..
+      args:
+        PROJECT: sensors/scari_spectrogram
+    volumes:
+      - ${PWD}/config:/config
+      - /run/udev:/run/udev:ro
+      - /dev:/dev
+      - ${PWD}/common:/buoy/common
+      - /etc/hostname:/etc/host_hostname:ro
+      - ${PWD}/tide-data:/tide-data
+    device_cgroup_rules:
+      - "c 188:* rmw"
+      - "c 166:* rmw"
+    depends_on:
+      valkey:
+        condition: service_healthy
+      victorialogs:
+        condition: service_healthy

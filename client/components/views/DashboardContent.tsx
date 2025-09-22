@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { AlertCircle, Battery, RefreshCw, MapPinOff, MapPin, Shield, Radar, Clock, Thermometer, Droplets, Wind, Gauge } from 'lucide-react';
+import { AlertCircle, Battery, RefreshCw, MapPinOff, MapPin, Shield, Radar, Clock, Thermometer, Droplets, Wind, Gauge, Waves } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DashboardConfig, getUnitGroup, interpolateColor, calculateBatteryPercentage } from '@/types/dashboard-config';
 import { getUnitNickname, isUnitOutsideGeofence, getUnitGeofence, getUnitIcon } from '@/components/unit/UnitSystemSettings';
@@ -125,6 +125,21 @@ const getLatestSensorData = (unitId: string, logs: any[]): { detectionCount: num
   };
 };
 
+// Determine SCARI (hydrophone) live status based on recent SCARIPsplMessage
+const getSCARILiveStatus = (unitId: string, logs: any[]): { isLive: boolean; lastTime: string | null } => {
+  const messages = logs
+    .filter(log => log.origin?.id === unitId && log.msg?.type_ === 'SCARIPsplMessage')
+    .sort((a, b) => new Date(b.server_received_at || b.time).getTime() - new Date(a.server_received_at || a.time).getTime());
+
+  if (messages.length === 0) return { isLive: false, lastTime: null };
+
+  const latest = messages[0];
+  const ts = new Date(latest.server_received_at || latest.time).getTime();
+  const THIRTY_MINUTES_MS = 30 * 60 * 1000;
+  const isLive = Number.isFinite(ts) && (Date.now() - ts) < THIRTY_MINUTES_MS;
+  return { isLive, lastTime: latest.server_received_at || latest.time };
+};
+
 // Get latest weather data for a unit from logs
 const getLatestWeatherData = (unitId: string, logs: any[]): {
   temperature?: number;
@@ -243,6 +258,9 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
 
   // Get weather data
   const weatherData = getLatestWeatherData(unit.id, logs);
+
+  // SCARI hydrophone live status
+  const scariStatus = getSCARILiveStatus(unit.id, logs);
 
   // Weather attributes for cycling
   const weatherAttributes = weatherData ? [
@@ -411,6 +429,16 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
                     <Radar className="w-2.5 h-2.5 text-purple-600 dark:text-purple-400" />
                     <span className="text-xs font-medium text-purple-600 dark:text-purple-400">
                       {sensorData.detectionCount}
+                    </span>
+                  </div>
+                )}
+
+                {/* SCARI live indicator */}
+                {scariStatus.isLive && (
+                  <div className="flex items-center space-x-0.5 flex-shrink-0" title="SCARI hydrophone is live">
+                    <Waves className="w-2.5 h-2.5 text-teal-600 dark:text-teal-400" />
+                    <span className="text-xs font-medium text-teal-600 dark:text-teal-400">
+                      Live
                     </span>
                   </div>
                 )}
@@ -644,6 +672,21 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
                 </div>
                 <span className="text-xs font-mono text-slate-700 dark:text-slate-300">
                   {sensorData.detectionCount} detections
+                </span>
+              </div>
+            )}
+
+            {/* SCARI Hydrophone - Live indicator */}
+            {scariStatus.isLive && (
+              <div className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-slate-700/50">
+                <div className="flex items-center space-x-2">
+                  <Waves className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                  <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                    SCARI
+                  </span>
+                </div>
+                <span className="text-xs font-bold text-teal-700 dark:text-teal-300">
+                  Live
                 </span>
               </div>
             )}
