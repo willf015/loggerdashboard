@@ -105,13 +105,13 @@ def on_receive(packet):
 
 def push_message_to_aggregator(packet):
     """Push received message to aggregator service"""
-    aggregator_url = os.getenv('MESHTASTIC_AGGREGATOR_URL', 'http://meshtastic-aggregator:8002')
+    aggregator_url = os.getenv('MESHTASTIC_AGGREGATOR_URL', 'http://10.10.0.31:8002')
     try:
         response = requests.post(
             f"{aggregator_url}/api/push/messages",
             json={
-                'sourceId': 'local-api',
-                'sourceUrl': 'http://meshtastic-api:8000',
+                'sourceId': os.getenv('MESHTASTIC_SOURCE_ID', 'local-api'),
+                'sourceUrl': os.getenv('MESHTASTIC_API_URL', 'http://localhost:8000'),
                 'messages': [packet]
             },
             timeout=2
@@ -123,10 +123,165 @@ def push_message_to_aggregator(packet):
     except Exception as e:
         print(f"⚠️ Could not push message to aggregator: {e}")
 
+def push_nodes_to_aggregator():
+    """Push all nodes to aggregator service"""
+    global interface, nodes_last_heard
+    aggregator_url = os.getenv('MESHTASTIC_AGGREGATOR_URL', 'http://10.10.0.31:8002')
+    source_id = os.getenv('MESHTASTIC_SOURCE_ID', 'local-api')
+    api_url = os.getenv('MESHTASTIC_API_URL', 'http://localhost:8000')
+
+    try:
+        if not interface or not interface.nodes:
+            return
+
+        nodes_list = []
+
+        for node_id, node_data in interface.nodes.items():
+            try:
+                user = node_data.get('user', {}) if isinstance(node_data.get('user'), dict) else {}
+                position = node_data.get('position', {}) if isinstance(node_data.get('position'), dict) else {}
+                device_metrics = node_data.get('deviceMetrics', {}) if isinstance(node_data.get('deviceMetrics'), dict) else {}
+
+                node_num = node_data.get('num')
+                last_heard = nodes_last_heard.get(node_num) or node_data.get('lastHeard')
+
+                node_obj = {
+                    'id': user.get('id'),
+                    'num': node_data.get('num'),
+                    'longName': user.get('longName'),
+                    'shortName': user.get('shortName'),
+                    'hwModel': user.get('hwModel'),
+                    'lastHeard': last_heard,
+                    'snr': node_data.get('snr'),
+                    'rssi': node_data.get('rssi'),
+                    'channel': node_data.get('channel', 0),
+                    'position': None,
+                    'deviceMetrics': None
+                }
+
+                if position and isinstance(position, dict):
+                    lat = position.get('latitude')
+                    lng = position.get('longitude')
+                    if lat is not None and lng is not None:
+                        node_obj['position'] = {
+                            'latitude': lat,
+                            'longitude': lng,
+                            'altitude': position.get('altitude')
+                        }
+
+                if device_metrics and isinstance(device_metrics, dict):
+                    node_obj['deviceMetrics'] = {
+                        'batteryLevel': device_metrics.get('batteryLevel'),
+                        'voltage': device_metrics.get('voltage'),
+                        'channelUtilization': device_metrics.get('channelUtilization'),
+                        'airUtilTx': device_metrics.get('airUtilTx')
+                    }
+
+                nodes_list.append(node_obj)
+            except Exception as e:
+                print(f"⚠️ Error processing node {node_id} for push: {e}")
+                continue
+
+        if nodes_list:
+            response = requests.post(
+                f"{aggregator_url}/api/push/nodes",
+                json={
+                    'sourceId': source_id,
+                    'sourceUrl': api_url,
+                    'nodes': nodes_list
+                },
+                timeout=3
+            )
+            if response.status_code == 200:
+                print(f"📤 Pushed {len(nodes_list)} nodes to aggregator ({source_id})")
+            else:
+                print(f"⚠️ Aggregator returned {response.status_code} when pushing nodes")
+    except Exception as e:
+        print(f"⚠️ Could not push nodes to aggregator: {e}")
+
+def push_stats_to_aggregator():
+    """Push network stats to aggregator service"""
+    global interface
+    aggregator_url = os.getenv('MESHTASTIC_AGGREGATOR_URL', 'http://10.10.0.31:8002')
+    source_id = os.getenv('MESHTASTIC_SOURCE_ID', 'local-api')
+    api_url = os.getenv('MESHTASTIC_API_URL', 'http://localhost:8000')
+
+    try:
+        if not interface or not interface.nodes:
+            return
+
+        # Collect stats
+        total_nodes = len(interface.nodes)
+        nodes_with_position = 0
+        nodes_with_metrics = 0
+        snr_values = []
+        rssi_values = []
+
+        for node in interface.nodes.values():
+            try:
+                if node.get('position'):
+                    nodes_with_position += 1
+                if node.get('deviceMetrics'):
+                    nodes_with_metrics += 1
+                snr = node.get('snr')
+                rssi = node.get('rssi')
+                if snr is not None:
+                    try:
+                        snr_values.append(float(snr))
+                    except:
+                        pass
+                if rssi is not None:
+                    try:
+                        rssi_values.append(float(rssi))
+                    except:
+                        pass
+            except:
+                pass
+
+        stats = {
+            'totalNodes': total_nodes,
+            'nodesWithPosition': nodes_with_position,
+            'nodesWithMetrics': nodes_with_metrics,
+            'averageSnr': round(sum(snr_values) / len(snr_values), 2) if snr_values else 0,
+            'averageRssi': round(sum(rssi_values) / len(rssi_values), 2) if rssi_values else 0,
+            'timestamp': int(time.time())
+        }
+
+        response = requests.post(
+            f"{aggregator_url}/api/push/stats",
+            json={
+                'sourceId': source_id,
+                'sourceUrl': api_url,
+                'stats': stats
+            },
+            timeout=3
+        )
+        if response.status_code == 200:
+            print(f"📊 Pushed network stats to aggregator")
+        else:
+            print(f"⚠️ Aggregator returned {response.status_code} when pushing stats")
+    except Exception as e:
+        print(f"⚠️ Could not push stats to aggregator: {e}")
+
+def periodic_push_service():
+    """Periodically push data to aggregator"""
+    push_interval = int(os.getenv('MESHTASTIC_PUSH_INTERVAL', '30'))
+    print(f"🔄 Periodic push service started (interval: {push_interval}s)")
+
+    while True:
+        try:
+            time.sleep(push_interval)
+            if connection_status == "connected":
+                push_nodes_to_aggregator()
+                push_stats_to_aggregator()
+        except Exception as e:
+            print(f"⚠️ Error in periodic push service: {e}")
+
 @app.on_event("startup")
 async def startup_event():
     """Initialize on startup"""
     threading.Thread(target=init_meshtastic, daemon=True).start()
+    threading.Thread(target=periodic_push_service, daemon=True).start()
 
 @app.get("/")
 async def root():

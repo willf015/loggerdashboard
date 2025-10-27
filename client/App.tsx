@@ -19,6 +19,7 @@ import MeshtasticNetwork from "./pages/MeshtasticNetwork";
 import LoRaMesh from "./pages/LoRaMesh";
 import MeshNetworkDiagnostics from "./pages/MeshNetworkDiagnostics";
 import MeshtasticAggregator from "./pages/MeshtasticAggregator";
+import AuthDatabase from "./pages/AuthDatabase";
 import NotFound from "./pages/NotFound";
 import Login from "./pages/Login";
 
@@ -44,6 +45,7 @@ const App = () => (
                 <Route path="/meshtastic-aggregator" element={<MeshtasticAggregator />} />
                 <Route path="/lora-mesh" element={<LoRaMesh />} />
                 <Route path="/mesh-network-diagnostics" element={<MeshNetworkDiagnostics />} />
+                <Route path="/auth-database" element={<AuthDatabase />} />
                 {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
                 <Route path="*" element={<NotFound />} />
               </Routes>

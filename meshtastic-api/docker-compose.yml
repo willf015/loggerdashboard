@@ -1,5 +1,8 @@
 version: '3.8'
 
+# Standalone meshtastic-api with push to remote aggregator
+# Update MESHTASTIC_AGGREGATOR_URL with your aggregator's VPN IP
+
 services:
   meshtastic-api:
     build: .
@@ -10,6 +13,10 @@ services:
       - /dev/ttyACM0:/dev/ttyACM0
     environment:
       - MESHTASTIC_DEVICE=/dev/ttyACM0
+      - MESHTASTIC_AGGREGATOR_URL=http://10.10.0.31:8002
+      - MESHTASTIC_SOURCE_ID=local-api
+      - MESHTASTIC_API_URL=http://meshtastic-api:8000
+      - MESHTASTIC_PUSH_INTERVAL=30
     restart: unless-stopped
     volumes:
       - ./main.py:/app/main.py

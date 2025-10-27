@@ -19,6 +19,8 @@ import { submitAccountRequest, listAccountRequests, updateAccountRequestStatus, 
 import { checkMeshtasticHealth, getMeshtasticStatus, getMeshtasticNodes, getMeshtasticNode, getMeshtasticNetworkStats, sendMeshtasticMessage, getMeshtasticChannels } from './routes/meshtastic';
 // Meshtastic Aggregator routes
 import { getAggregatorSources, getAggregatorNodes, getAggregatorNode, getAggregatorMessages, getAggregatorStats, getSourceNodes, getSourceMessages, checkAggregatorHealth, pingAggregator } from './routes/aggregator';
+// Auth Database routes
+import authDatabaseRoutes from './routes/auth-database';
 
 export function createServer() {
   // Fix OAuth scope issue by removing problematic scope
@@ -121,6 +123,9 @@ export function createServer() {
   app.get('/api/aggregator/stats', getAggregatorStats);
   app.get('/api/aggregator/source/:sourceId/nodes', getSourceNodes);
   app.get('/api/aggregator/source/:sourceId/messages', getSourceMessages);
+
+  // Auth Database routes (protected)
+  app.use('/api/auth-database', authDatabaseRoutes);
 
   // Start background pinger
   startPinger();

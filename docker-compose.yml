@@ -124,6 +124,10 @@ services:
       - tide-network
     environment:
       - MESHTASTIC_DEVICE=/dev/ttyACM0
+      - MESHTASTIC_AGGREGATOR_URL=http://10.10.0.31:8002
+      - MESHTASTIC_SOURCE_ID=local-api
+      - MESHTASTIC_API_URL=http://meshtastic-api:8000
+      - MESHTASTIC_PUSH_INTERVAL=30
     devices:
       - /dev/ttyACM0:/dev/ttyACM0
     restart: unless-stopped
