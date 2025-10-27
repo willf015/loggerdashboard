@@ -1,0 +1,61 @@
+version: '3.8'
+
+services:
+  auth-db:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tide-auth-db
+    restart: unless-stopped
+    
+    # Environment variables
+    environment:
+      - POSTGRES_DB=${POSTGRES_DB:-auth_db}
+      - POSTGRES_USER=${POSTGRES_USER:-auth_user}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-auth_password_123}
+      - POSTGRES_INITDB_ARGS=${POSTGRES_INITDB_ARGS:--c log_statement=all -c log_min_duration_statement=1000}
+    
+    # Port mapping
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    
+    # Volumes for data persistence
+    volumes:
+      - auth-db-data:/var/lib/postgresql/data
+      - ./backups:/var/lib/postgresql/backups
+      - ./init-scripts:/docker-entrypoint-initdb.d
+    
+    # Health check
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-auth_user} -d ${POSTGRES_DB:-auth_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    
+    # Security context
+    security_opt:
+      - no-new-privileges:true
+    
+    # Networks
+    networks:
+      - tide-network
+    
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 1G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+
+volumes:
+  auth-db-data:
+    driver: local
+
+networks:
+  tide-network:
+    external: true
+    driver: bridge

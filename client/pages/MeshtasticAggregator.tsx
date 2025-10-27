@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { RefreshCw, Network, AlertTriangle, ArrowLeft } from 'lucide-react';
+import { useTimeSince } from '@/hooks/useTimeSince';
 
 interface MeshNode {
   id: string;
@@ -40,6 +41,77 @@ const isNodeUnencrypted = (node: MeshNode): boolean => {
   return node.position !== null && node.position !== undefined;
 };
 
+// Helper function to get SNR quality level based on the provided scale
+interface SNRQuality {
+  level: string;
+  description: string;
+  bgColor: string;
+  textColor: string;
+  borderHex: string;
+}
+
+const getSNRQuality = (snr: number | null | undefined): SNRQuality => {
+  if (snr === null || snr === undefined) {
+    return {
+      level: 'Unknown',
+      description: 'No data',
+      bgColor: 'bg-slate-100 dark:bg-slate-800',
+      textColor: 'text-slate-900 dark:text-white',
+      borderHex: '#94a3b8',
+    };
+  }
+
+  if (snr < -10) {
+    return {
+      level: 'Very Poor',
+      description: 'Packets dropping',
+      bgColor: 'bg-red-100 dark:bg-red-950',
+      textColor: 'text-red-900 dark:text-red-100',
+      borderHex: '#ef4444',
+    };
+  } else if (snr < 0) {
+    return {
+      level: 'Poor',
+      description: 'Marginal',
+      bgColor: 'bg-orange-100 dark:bg-orange-950',
+      textColor: 'text-orange-900 dark:text-orange-100',
+      borderHex: '#f97316',
+    };
+  } else if (snr < 5) {
+    return {
+      level: 'Fair',
+      description: 'Usable',
+      bgColor: 'bg-yellow-100 dark:bg-yellow-950',
+      textColor: 'text-yellow-900 dark:text-yellow-100',
+      borderHex: '#eab308',
+    };
+  } else if (snr < 10) {
+    return {
+      level: 'Good',
+      description: 'Reliable',
+      bgColor: 'bg-green-100 dark:bg-green-950',
+      textColor: 'text-green-900 dark:text-green-100',
+      borderHex: '#22c55e',
+    };
+  } else if (snr < 15) {
+    return {
+      level: 'Very Good',
+      description: 'Strong',
+      bgColor: 'bg-emerald-100 dark:bg-emerald-950',
+      textColor: 'text-emerald-900 dark:text-emerald-100',
+      borderHex: '#10b981',
+    };
+  } else {
+    return {
+      level: 'Excellent',
+      description: 'Max reliability',
+      bgColor: 'bg-blue-100 dark:bg-blue-950',
+      textColor: 'text-blue-900 dark:text-blue-100',
+      borderHex: '#3b82f6',
+    };
+  }
+};
+
 interface Source {
   sourceId: string;
   sourceUrl: string;
@@ -52,17 +124,30 @@ interface Source {
 type SortOption = 'name' | 'online' | 'recent' | 'battery';
 type StatusFilter = 'all' | 'online' | 'offline' | 'unencrypted' | 'encrypted';
 
+// Component to display "time since last heard" with live updates
+function LastHeardDisplay({ timestamp }: { timestamp: number }) {
+  // Convert Unix timestamp (seconds) to ISO string for useTimeSince
+  const isoTimestamp = new Date(timestamp * 1000).toISOString();
+  const timeSince = useTimeSince(isoTimestamp);
+
+  return (
+    <div className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+      {timeSince} ago
+    </div>
+  );
+}
+
 export default function MeshtasticAggregator() {
   const navigate = useNavigate();
   const [nodes, setNodes] = useState<MeshNode[]>([]);
   const [sources, setSources] = useState<Source[]>([]);
-  const [selectedSource, setSelectedSource] = useState<string | null>(null);
+  const [selectedSources, setSelectedSources] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [sortBy, setSortBy] = useState<SortOption>('name');
+  const [sortBy, setSortBy] = useState<SortOption>('online');
 
   const fetchData = async () => {
     setError(null);
@@ -120,7 +205,8 @@ export default function MeshtasticAggregator() {
         shortName.toLowerCase().includes(searchTerm.toLowerCase()) ||
         node.id.toLowerCase().includes(searchTerm.toLowerCase());
 
-      const matchesSource = !selectedSource || node.sourceId === selectedSource;
+      // If no sources selected, show nothing. If sources selected, show only those.
+      const matchesSource = selectedSources.size === 0 ? false : selectedSources.has(node.sourceId);
 
       // Apply status filter
       let matchesStatus = true;
@@ -137,23 +223,35 @@ export default function MeshtasticAggregator() {
       return matchesSearch && matchesSource && matchesStatus;
     })
     .sort((a, b) => {
-      // Sorting logic
+      // First, always prioritize online and unencrypted as a secondary sort
+      const aOnline = isNodeOnline(a) ? 0 : 1;
+      const bOnline = isNodeOnline(b) ? 0 : 1;
+      const aUnencrypted = isNodeUnencrypted(a) ? 0 : 1;
+      const bUnencrypted = isNodeUnencrypted(b) ? 0 : 1;
+
+      // Apply primary sort
+      let primarySort = 0;
       if (sortBy === 'name') {
         const nameA = (a.longName || a.shortName || a.id).toLowerCase();
         const nameB = (b.longName || b.shortName || b.id).toLowerCase();
-        return nameA.localeCompare(nameB);
+        primarySort = nameA.localeCompare(nameB);
       } else if (sortBy === 'online') {
-        const aOnline = isNodeOnline(a) ? 0 : 1;
-        const bOnline = isNodeOnline(b) ? 0 : 1;
-        return aOnline - bOnline;
+        primarySort = aOnline - bOnline;
       } else if (sortBy === 'recent') {
-        return (b.lastHeard || 0) - (a.lastHeard || 0);
+        primarySort = (b.lastHeard || 0) - (a.lastHeard || 0);
       } else if (sortBy === 'battery') {
         const aBattery = a.deviceMetrics?.batteryLevel ?? -1;
         const bBattery = b.deviceMetrics?.batteryLevel ?? -1;
-        return bBattery - aBattery;
+        primarySort = bBattery - aBattery;
       }
-      return 0;
+
+      // If primary sort is equal, use secondary sort: online first, then unencrypted
+      if (primarySort === 0) {
+        if (aOnline !== bOnline) return aOnline - bOnline;
+        if (aUnencrypted !== bUnencrypted) return aUnencrypted - bUnencrypted;
+      }
+
+      return primarySort;
     });
 
   return (
@@ -206,13 +304,19 @@ export default function MeshtasticAggregator() {
               <Card
                 key={source.sourceId}
                 className={`cursor-pointer transition-all ${
-                  selectedSource === source.sourceId
+                  selectedSources.has(source.sourceId)
                     ? 'ring-2 ring-blue-500 bg-blue-50 dark:bg-blue-950'
                     : ''
                 }`}
-                onClick={() =>
-                  setSelectedSource(selectedSource === source.sourceId ? null : source.sourceId)
-                }
+                onClick={() => {
+                  const newSelected = new Set(selectedSources);
+                  if (newSelected.has(source.sourceId)) {
+                    newSelected.delete(source.sourceId);
+                  } else {
+                    newSelected.add(source.sourceId);
+                  }
+                  setSelectedSources(newSelected);
+                }}
               >
                 <CardHeader className="pb-3">
                   <CardTitle className="text-sm font-medium">{source.sourceId}</CardTitle>
@@ -366,7 +470,7 @@ export default function MeshtasticAggregator() {
         )}
 
         {!loading && filteredNodes.length > 0 && (
-          <div className="grid gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 md:gap-3">
             {filteredNodes.map(node => {
               const online = isNodeOnline(node);
               const unencrypted = isNodeUnencrypted(node);
@@ -382,16 +486,13 @@ export default function MeshtasticAggregator() {
 
               return (
               <Card key={`${node.sourceId}-${node.id}`} className={cardClassName}>
-                <CardContent className="p-4">
+                <CardContent className="p-3">
                   <div className="flex items-start justify-between gap-4">
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="font-bold text-slate-900 dark:text-white truncate">
+                      <div className="flex items-center gap-1 flex-wrap">
+                        <h3 className="font-bold text-sm text-slate-900 dark:text-white truncate">
                           {node.longName || node.shortName || node.user?.longName || node.user?.shortName || node.id}
                         </h3>
-                        <Badge variant="outline" className="text-xs" title={`ID: ${node.id}`}>
-                          {node.shortName || node.user?.shortName || node.id}
-                        </Badge>
                         {online && (
                           <Badge className="text-xs bg-green-600 hover:bg-green-700 text-white">
                             ● Online
@@ -402,6 +503,12 @@ export default function MeshtasticAggregator() {
                             🔌 Unencrypted
                           </Badge>
                         )}
+                      </div>
+
+                      <div className="flex items-center gap-1 flex-wrap mt-2 mb-2">
+                        <Badge variant="outline" className="text-xs" title={`ID: ${node.id}`}>
+                          {node.shortName || node.user?.shortName || node.id}
+                        </Badge>
                         <Badge
                           variant="secondary"
                           className="text-xs"
@@ -411,15 +518,21 @@ export default function MeshtasticAggregator() {
                         </Badge>
                       </div>
 
-                      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-3 text-xs">
-                        {node.snr !== undefined && node.snr !== null && (
-                          <div>
-                            <div className="text-slate-600 dark:text-slate-400">SNR</div>
-                            <div className="font-bold text-slate-900 dark:text-white">
-                              {(typeof node.snr === 'number' ? node.snr : parseFloat(node.snr)).toFixed(1)} dB
+                      <div className="grid grid-cols-2 gap-2 text-xs">
+                        {node.snr !== undefined && node.snr !== null && (() => {
+                          const snrQuality = getSNRQuality(node.snr);
+                          return (
+                            <div className={`rounded p-2 ${snrQuality.bgColor}`} style={{ borderLeft: `3px solid ${snrQuality.borderHex}` }}>
+                              <div className="text-slate-600 dark:text-slate-400 mb-1">SNR</div>
+                              <div className={`font-bold ${snrQuality.textColor}`}>
+                                {(typeof node.snr === 'number' ? node.snr : parseFloat(node.snr)).toFixed(1)} dB
+                              </div>
+                              <div className={`text-xs ${snrQuality.textColor} opacity-80 mt-1`}>
+                                {snrQuality.level}
+                              </div>
                             </div>
-                          </div>
-                        )}
+                          );
+                        })()}
 
                         {node.rssi !== undefined && node.rssi !== null && (
                           <div>
@@ -439,6 +552,33 @@ export default function MeshtasticAggregator() {
                           </div>
                         )}
 
+                        {node.deviceMetrics?.voltage !== undefined && node.deviceMetrics?.voltage !== null && (
+                          <div>
+                            <div className="text-slate-600 dark:text-slate-400">Voltage</div>
+                            <div className="font-bold text-slate-900 dark:text-white">
+                              {(typeof node.deviceMetrics.voltage === 'number' ? node.deviceMetrics.voltage : parseFloat(node.deviceMetrics.voltage)).toFixed(2)}V
+                            </div>
+                          </div>
+                        )}
+
+                        {node.deviceMetrics?.channelUtilization !== undefined && node.deviceMetrics?.channelUtilization !== null && (
+                          <div>
+                            <div className="text-slate-600 dark:text-slate-400">Ch. Util</div>
+                            <div className="font-bold text-slate-900 dark:text-white">
+                              {(typeof node.deviceMetrics.channelUtilization === 'number' ? node.deviceMetrics.channelUtilization : parseFloat(node.deviceMetrics.channelUtilization)).toFixed(1)}%
+                            </div>
+                          </div>
+                        )}
+
+                        {node.deviceMetrics?.airUtilTx !== undefined && node.deviceMetrics?.airUtilTx !== null && (
+                          <div>
+                            <div className="text-slate-600 dark:text-slate-400">TX Util</div>
+                            <div className="font-bold text-slate-900 dark:text-white">
+                              {(typeof node.deviceMetrics.airUtilTx === 'number' ? node.deviceMetrics.airUtilTx : parseFloat(node.deviceMetrics.airUtilTx)).toFixed(2)}%
+                            </div>
+                          </div>
+                        )}
+
                         {node.position && node.position.latitude !== undefined && node.position.latitude !== null && node.position.longitude !== undefined && node.position.longitude !== null && (
                           <div>
                             <div className="text-slate-600 dark:text-slate-400">Position</div>
@@ -449,9 +589,14 @@ export default function MeshtasticAggregator() {
                         )}
                       </div>
 
-                      <div className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-                        Received: {new Date(node.receivedAt).toLocaleString()}
-                      </div>
+                      {node.lastHeard && (
+                        <LastHeardDisplay timestamp={node.lastHeard} />
+                      )}
+                      {!node.lastHeard && (
+                        <div className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                          No activity
+                        </div>
+                      )}
                     </div>
                   </div>
                 </CardContent>

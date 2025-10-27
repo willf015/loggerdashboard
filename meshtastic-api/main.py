@@ -7,6 +7,8 @@ import os
 import time
 from typing import Dict, List, Optional
 import threading
+import requests
+import asyncio
 
 app = FastAPI(title="Meshtastic Network API")
 
@@ -24,6 +26,7 @@ interface = None
 nodes_data = {}
 connection_status = "disconnected"
 last_error = None
+nodes_last_heard = {}  # Track lastHeard timestamps locally
 
 def init_meshtastic():
     """Initialize Meshtastic connection"""
@@ -41,6 +44,7 @@ def init_meshtastic():
         pub.subscribe(on_connection, "meshtastic.connection.established")
         pub.subscribe(on_connection_lost, "meshtastic.connection.lost")
         pub.subscribe(on_node_updated, "meshtastic.node.updated")
+        pub.subscribe(on_receive, "meshtastic.receive")
         
     except Exception as e:
         connection_status = "error"
@@ -61,10 +65,63 @@ def on_connection_lost(interface, topic=pub.AUTO_TOPIC):
 
 def on_node_updated(node):
     """Called when a node is updated"""
-    global nodes_data
+    global nodes_data, interface
     node_id = node.get('user', {}).get('id', 'unknown')
     nodes_data[node_id] = node
     print(f"Node updated: {node_id}")
+
+def on_receive(packet):
+    """Called when a message is received from any node"""
+    global interface, nodes_last_heard
+    try:
+        # Extract the sender ID and update lastHeard
+        from_id = packet.get('from')
+        current_time = int(time.time())
+
+        if from_id:
+            # Store the timestamp locally (more reliable than trying to update meshtastic's state)
+            nodes_last_heard[from_id] = current_time
+
+            # Also try to update in the interface if it exists
+            if interface and interface.nodes:
+                for node_id, node_data in interface.nodes.items():
+                    try:
+                        node_num = node_data.get('num')
+                        if node_num == from_id:
+                            node_data['lastHeard'] = current_time
+                            long_name = node_data.get('user', {}).get('longName', 'Unknown')
+                            print(f"📨 Message from {long_name} ({node_id}) - Updated lastHeard to {current_time}")
+                            break
+                    except Exception as e:
+                        continue
+
+        # Push message to aggregator if available
+        try:
+            push_message_to_aggregator(packet)
+        except Exception as e:
+            print(f"⚠️ Warning: Could not push message to aggregator: {e}")
+    except Exception as e:
+        print(f"Error in on_receive: {e}")
+
+def push_message_to_aggregator(packet):
+    """Push received message to aggregator service"""
+    aggregator_url = os.getenv('MESHTASTIC_AGGREGATOR_URL', 'http://meshtastic-aggregator:8002')
+    try:
+        response = requests.post(
+            f"{aggregator_url}/api/push/messages",
+            json={
+                'sourceId': 'local-api',
+                'sourceUrl': 'http://meshtastic-api:8000',
+                'messages': [packet]
+            },
+            timeout=2
+        )
+        if response.status_code == 200:
+            print(f"✅ Pushed message to aggregator")
+        else:
+            print(f"⚠️ Aggregator returned {response.status_code}")
+    except Exception as e:
+        print(f"⚠️ Could not push message to aggregator: {e}")
 
 @app.on_event("startup")
 async def startup_event():
@@ -124,6 +181,7 @@ async def get_status():
 @app.get("/api/nodes")
 async def get_nodes(channel: int = None):
     """Get all nodes in the mesh, optionally filtered by channel"""
+    global nodes_last_heard
     nodes_list = []
 
     if not interface:
@@ -161,6 +219,10 @@ async def get_nodes(channel: int = None):
                 if channel is not None and node_channel != channel:
                     continue
 
+                # Get lastHeard - prefer locally tracked value if available
+                node_num = node_data.get('num')
+                last_heard = nodes_last_heard.get(node_num) or node_data.get('lastHeard')
+
                 # Build node object with only serializable data
                 node_obj = {
                     'id': user.get('id'),
@@ -168,7 +230,7 @@ async def get_nodes(channel: int = None):
                     'longName': user.get('longName'),
                     'shortName': user.get('shortName'),
                     'hwModel': user.get('hwModel'),
-                    'lastHeard': node_data.get('lastHeard'),
+                    'lastHeard': last_heard,
                     'snr': node_data.get('snr'),
                     'rssi': node_data.get('rssi'),
                     'channel': node_channel,
@@ -243,6 +305,7 @@ async def get_available_channels():
 @app.get("/api/nodes/{node_id}")
 async def get_node(node_id: str):
     """Get specific node details"""
+    global nodes_last_heard
     if not interface:
         raise HTTPException(status_code=503, detail="Not connected to Meshtastic device")
 
@@ -256,6 +319,10 @@ async def get_node(node_id: str):
         user = node_data.get('user', {}) if isinstance(node_data.get('user'), dict) else {}
         position = node_data.get('position', {}) if isinstance(node_data.get('position'), dict) else {}
         device_metrics = node_data.get('deviceMetrics', {}) if isinstance(node_data.get('deviceMetrics'), dict) else {}
+
+        # Get lastHeard - prefer locally tracked value if available
+        node_num = node_data.get('num')
+        last_heard = nodes_last_heard.get(node_num) or node_data.get('lastHeard')
     except HTTPException:
         raise
     except Exception as e:
@@ -268,7 +335,7 @@ async def get_node(node_id: str):
         'longName': user.get('longName'),
         'shortName': user.get('shortName'),
         'hwModel': user.get('hwModel'),
-        'lastHeard': node_data.get('lastHeard'),
+        'lastHeard': last_heard,
         'snr': node_data.get('snr'),
         'rssi': node_data.get('rssi'),
         'position': {

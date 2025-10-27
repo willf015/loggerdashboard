@@ -94,13 +94,34 @@ app.post('/api/push/messages', (req, res) => {
   const source = dataStore[sourceId];
   source.lastUpdate = Date.now();
 
+  const now = Date.now();
+  const nowSeconds = Math.floor(now / 1000);
+
   // Store messages with source metadata
   const enrichedMessages = messages.map(msg => ({
     ...msg,
     sourceId,
     sourceUrl,
-    receivedAt: Date.now(),
+    receivedAt: now,
   }));
+
+  // Update lastHeard for nodes that sent messages
+  enrichedMessages.forEach(msg => {
+    // Update from sender ID
+    if (msg.from) {
+      const senderId = `!${msg.from.toString(16).toLowerCase().padStart(8, '0')}`;
+      if (source.nodes[senderId]) {
+        source.nodes[senderId].lastHeard = nowSeconds;
+        console.log(`📨 Updated lastHeard for node ${senderId} (${source.nodes[senderId].longName || source.nodes[senderId].shortName || senderId})`);
+      }
+    }
+
+    // Also track nodes that routed the message
+    if (msg.rxRssi || msg.rxSnr) {
+      // This message was received by our device, update receiver lastHeard if we have the node
+      // For now, we mainly care about the sender
+    }
+  });
 
   source.messages = [
     ...enrichedMessages,

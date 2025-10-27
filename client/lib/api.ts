@@ -75,7 +75,7 @@ export const authenticatedFetch = async (
     }
 
     if (!silent) {
-      console.error('authenticatedFetch network error for', url, message, err);
+      console.debug('authenticatedFetch network error for', url, message, err);
     }
 
     // If this was an intentional abort (e.g., race winner), and we're in silent mode, skip fallback entirely

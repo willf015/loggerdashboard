@@ -75,6 +75,43 @@ services:
       retries: 3
       start_period: 5s
 
+  # Authentication Database - PostgreSQL with RBAC, MFA, and audit logging
+  auth-db:
+    build:
+      context: ./auth-database
+      dockerfile: Dockerfile
+    container_name: tide-auth-db
+    restart: unless-stopped
+    environment:
+      - POSTGRES_DB=${AUTH_DB_NAME:-auth_db}
+      - POSTGRES_USER=${AUTH_DB_USER:-auth_user}
+      - POSTGRES_PASSWORD=${AUTH_DB_PASSWORD:-auth_password_123}
+      - POSTGRES_INITDB_ARGS=-c log_statement=all -c log_min_duration_statement=1000
+    ports:
+      - "${AUTH_DB_PORT:-5433}:5432"
+    volumes:
+      - auth-db-data:/var/lib/postgresql/data
+      - ./auth-database/backups:/var/lib/postgresql/backups
+      - ./auth-database/init-scripts:/docker-entrypoint-initdb.d
+    networks:
+      - tide-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${AUTH_DB_USER:-auth_user} -d ${AUTH_DB_NAME:-auth_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 1G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+
   # Meshtastic API Server
   meshtastic-api:
     build: ./meshtastic-api
@@ -140,6 +177,10 @@ services:
 #      interval: 30s
 #      timeout: 10s
 #      retries: 3
+
+volumes:
+  auth-db-data:
+    driver: local
 
 networks:
   tide-network:
