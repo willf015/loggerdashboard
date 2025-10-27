@@ -1,0 +1,15 @@
+version: '3.8'
+
+services:
+  meshtastic-api:
+    build: .
+    container_name: meshtastic-api
+    ports:
+      - "8000:8000"
+    devices:
+      - /dev/ttyACM0:/dev/ttyACM0
+    environment:
+      - MESHTASTIC_DEVICE=/dev/ttyACM0
+    restart: unless-stopped
+    volumes:
+      - ./main.py:/app/main.py

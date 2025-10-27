@@ -27,3 +27,4 @@ dist-ssr
 .env
 flask-server/*.json
 flask-server/*.jsonl
+certs/

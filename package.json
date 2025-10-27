@@ -16,6 +16,7 @@
     "build:client": "vite build",
     "build:server": "vite build --config vite.config.server.ts",
     "start": "node dist/server/node-build.mjs",
+    "generate-ssl-cert": "node scripts/generate-ssl-cert.js",
     "test": "vitest --run",
     "oauth-server": "cd oauth-server && npm start",
     "oauth-server:dev": "cd oauth-server && npm run dev",

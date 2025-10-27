@@ -39,11 +39,12 @@ function MapReady({ mapRef, pendingReplayRef }: any) {
   }, [map]);
   return null;
 }
-import { RefreshCw, Loader2, AlertCircle, ExternalLink } from 'lucide-react';
+import { RefreshCw, Loader2, AlertCircle, ExternalLink, Waves, Wind, Wifi, WifiOff, Check, Eye } from 'lucide-react';
 import { getUnitIcon } from '@/components/unit/UnitSystemSettings';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useAuth } from '@/hooks/useAuth';
+import { useDarkMode } from '@/hooks/useDarkMode';
 import { authenticatedGet } from '@/lib/api';
 import type { UnitGPSOverride } from '@/components/unit/UnitSystemSettings';
 import { calculateBatteryPercentage, DEFAULT_DASHBOARD_CONFIG } from '@/types/dashboard-config';
@@ -94,8 +95,9 @@ interface UnitGPSData {
     time: string;
     timestamp: number;
   }>;
-  unitType: 'drifter' | 'buoy' | 'shore-station';
+  unitType: 'drifter' | 'buoy' | 'shore-station' | 'server';
   hasOverride?: boolean;
+  messageCount?: number;
 }
 
 interface ServerNode {
@@ -118,6 +120,14 @@ interface UnitToServerLink {
 // Charleston, SC area coordinates
 const CHARLESTON_CENTER: [number, number] = [32.7767, -79.9311];
 
+// Charleston geofence boundaries (approximately 20-25 mile radius)
+const CHARLESTON_GEOFENCE = {
+  north: 32.95,
+  south: 32.60,
+  east: -79.65,
+  west: -80.15
+};
+
 // Consider a message/link "recent" if within this many milliseconds
 const RECENT_LINK_WINDOW_MS = 3 * 60 * 60 * 1000; // 3 hours
 
@@ -125,10 +135,20 @@ const RECENT_LINK_WINDOW_MS = 3 * 60 * 60 * 1000; // 3 hours
 const isZeroCoord = (lat: number, lon: number) => Math.abs(Number(lat)) < 1e-9 && Math.abs(Number(lon)) < 1e-9;
 
 import { Link } from 'react-router-dom';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Settings } from 'lucide-react';
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuLabel,
+  DropdownMenuCheckboxItem,
+} from '@/components/ui/dropdown-menu';
 
 export default function MapViewContent({ showBack = false }: { showBack?: boolean }) {
   const { user } = useAuth();
+  const { isDarkMode } = useDarkMode();
   const navigate = useNavigate();
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [unitsGPSData, setUnitsGPSData] = useState<UnitGPSData[]>([]);
@@ -139,6 +159,11 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
   const [servers, setServers] = useState<ServerNode[]>([]);
   const [links, setLinks] = useState<UnitToServerLink[]>([]);
   const [showTracks, setShowTracks] = useState(false);
+
+  // Update dark mode map when dark mode changes
+  useEffect(() => {
+    setDarkModeMap(isDarkMode);
+  }, [isDarkMode]);
 
   // Sync shared icons from server on mount so getUnitIcon has local cache
   useEffect(() => {
@@ -163,21 +188,49 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
           }
         }
         localStorage.setItem('unitIcons', JSON.stringify(Object.values(byId)));
-      } catch (e) {}
+      } catch (e) {
+        console.debug('Failed to sync icons from settings:', e);
+      }
     })();
   }, []);
 
   // Sensor display controls
   const [showSensors, setShowSensors] = useState<boolean>(false);
   const [showBattery, setShowBattery] = useState<boolean>(false);
+  const [showWindSpeed, setShowWindSpeed] = useState<boolean>(false);
+  const [showCurrent, setShowCurrent] = useState<boolean>(false);
+  const [showWaveHeight, setShowWaveHeight] = useState<boolean>(false);
   const [showServerLinks, setShowServerLinks] = useState<boolean>(false);
+  const [showCommsAnimations, setShowCommsAnimations] = useState<boolean>(true);
   const [serverLinksRecentOnly, setServerLinksRecentOnly] = useState<boolean>(false);
   const [showUnitStatus, setShowUnitStatus] = useState<boolean>(true);
   const [satelliteView, setSatelliteView] = useState<boolean>(false);
+  const [darkModeMap, setDarkModeMap] = useState<boolean>(isDarkMode);
   const [sensorMinDetections, setSensorMinDetections] = useState<number>(1);
   const [sensorUnitFilter, setSensorUnitFilter] = useState<string>(''); // comma-separated list of unit IDs
   const [sensorsByUnit, setSensorsByUnit] = useState<Record<string, { detectionCount:number; pingCount:number; lineVoltage:number; raw:any }>>({});
   const [unitSearch, setUnitSearch] = useState<string>('');
+
+  // Unit filter state
+  const [visibleUnitTypes, setVisibleUnitTypes] = useState<Set<'buoy' | 'drifter' | 'shore-station' | 'server'>>(
+    new Set(['buoy', 'drifter', 'shore-station', 'server'])
+  );
+  const [visibleStatuses, setVisibleStatuses] = useState<Set<'online' | 'offline'>>(
+    new Set(['online', 'offline'])
+  );
+  const [showCharlestonGeofence, setShowCharlestonGeofence] = useState<boolean>(false);
+
+  // LoRa Meshtastic state
+  const [loraNodes, setLoraNodes] = useState<any[]>([]);
+  const [loraStats, setLoraStats] = useState<any | null>(null);
+  const [loraLoading, setLoraLoading] = useState(false);
+  const [loraSearch, setLoraSearch] = useState<string>('');
+  const [loraConnectionStatus, setLoraConnectionStatus] = useState<'connected' | 'disconnected' | 'error'>('disconnected');
+
+  // Unit-specific LoRa nodes state
+  const [selectedUnit, setSelectedUnit] = useState<string | null>(null);
+  const [selectedUnitLoraNodes, setSelectedUnitLoraNodes] = useState<any[]>([]);
+  const [selectedUnitLoraLoading, setSelectedUnitLoraLoading] = useState(false);
 
   // 3D view removed — keep viewMode constant for legacy checks
   const viewMode: 'leaflet' = 'leaflet';
@@ -201,6 +254,114 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
   const mountedRef = useRef(true);
   const controllerRef = useRef<AbortController | null>(null);
 
+  // Helper to check if a unit is within the Charleston geofence
+  const isWithinCharlestonGeofence = (lat: number, lon: number): boolean => {
+    return lat >= CHARLESTON_GEOFENCE.south &&
+           lat <= CHARLESTON_GEOFENCE.north &&
+           lon >= CHARLESTON_GEOFENCE.west &&
+           lon <= CHARLESTON_GEOFENCE.east;
+  };
+
+  // Helper to convert servers to UnitGPSData format for display in unit list
+  const getServersAsUnits = (): UnitGPSData[] => {
+    return servers.map(srv => ({
+      unitId: `srv-${srv.id}`,
+      latestPosition: {
+        latitude: srv.latitude,
+        longitude: srv.longitude,
+        time: srv.lastSeen,
+        isOverride: false
+      },
+      track: [],
+      unitType: 'server' as const,
+      hasOverride: false,
+      messageCount: srv.count
+    }));
+  };
+
+  // Helper to check if a node is sharing its data (has full decrypted info)
+  const isNodeSharingData = (node: any): boolean => {
+    // Nodes on your channel have full longName and shortName
+    // Generic names like "Meshtastic !xxxx" or "Unknown" indicate encrypted/unavailable data
+    if (!node.longName || !node.shortName) return false;
+
+    // Check if it's a generic name pattern (node ID in name = encrypted)
+    const isGenericName = node.longName.includes('Meshtastic ') ||
+                         node.longName === 'Unknown' ||
+                         node.longName.startsWith('!');
+
+    return !isGenericName;
+  };
+
+  // Fetch LoRa Meshtastic data
+  const fetchLoraData = useCallback(async () => {
+    setLoraLoading(true);
+    try {
+      // Helper to fetch with timeout
+      const fetchWithTimeout = async (url: string, timeoutMs = 5000) => {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+          const response = await fetch(url, { signal: controller.signal });
+          clearTimeout(timeoutId);
+          return response;
+        } catch (error) {
+          clearTimeout(timeoutId);
+          throw error;
+        }
+      };
+
+      try {
+        // Check connection status
+        const statusResponse = await fetchWithTimeout('/api/meshtastic/status');
+        if (statusResponse.ok) {
+          const statusData = await statusResponse.json();
+          setLoraConnectionStatus(statusData.connected ? 'connected' : 'disconnected');
+        }
+      } catch (error) {
+        console.debug('Failed to fetch LoRa status:', error);
+        setLoraConnectionStatus('error');
+      }
+
+      try {
+        // Fetch nodes
+        const nodesResponse = await fetchWithTimeout('/api/meshtastic/nodes');
+        if (nodesResponse.ok) {
+          const nodesData = await nodesResponse.json();
+          // Filter to only show nodes sharing their data (on your channel)
+          const nodesWithData = (nodesData.nodes || []).filter((node: any) => isNodeSharingData(node));
+          setLoraNodes(nodesWithData);
+        }
+      } catch (error) {
+        console.debug('Failed to fetch LoRa nodes:', error);
+        setLoraNodes([]);
+      }
+
+      try {
+        // Fetch network stats
+        const statsResponse = await fetchWithTimeout('/api/meshtastic/network/stats');
+        if (statsResponse.ok) {
+          const statsData = await statsResponse.json();
+          setLoraStats(statsData);
+        }
+      } catch (error) {
+        console.debug('Failed to fetch LoRa stats:', error);
+        setLoraStats(null);
+      }
+    } catch (error) {
+      console.error('Unexpected error in fetchLoraData:', error);
+    } finally {
+      setLoraLoading(false);
+    }
+  }, []);
+
+  // Fetch LoRa data on mount and periodically
+  useEffect(() => {
+    fetchLoraData();
+    const interval = setInterval(fetchLoraData, 30000);
+    return () => clearInterval(interval);
+  }, [fetchLoraData]);
+
   // Navigation function
   const handleViewUnitDetails = (unitId: string) => {
     navigate(`/unit/${unitId}`);
@@ -210,6 +371,35 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
   const getAuthToken = () => {
     return localStorage.getItem('auth_token');
   };
+
+  // Fetch LoRa nodes visible to a specific unit
+  const fetchUnitLoraNodes = useCallback(async (unitId: string) => {
+    setSelectedUnitLoraLoading(true);
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 5000);
+      try {
+        const response = await fetch('/api/meshtastic/nodes', { signal: controller.signal });
+        clearTimeout(timeoutId);
+        if (response.ok) {
+          const data = await response.json();
+          // Filter to only show nodes sharing their data
+          const nodesWithData = (data.nodes || []).filter((node: any) => isNodeSharingData(node));
+          setSelectedUnitLoraNodes(nodesWithData);
+        } else {
+          setSelectedUnitLoraNodes([]);
+        }
+      } catch (error) {
+        clearTimeout(timeoutId);
+        throw error;
+      }
+    } catch (error) {
+      console.debug('Failed to fetch unit LoRa nodes:', error);
+      setSelectedUnitLoraNodes([]);
+    } finally {
+      setSelectedUnitLoraLoading(false);
+    }
+  }, []);
 
   // GPS overrides removed — keep a no-op function to avoid referencing errors
   const loadGPSOverrides = useCallback(() => {
@@ -226,6 +416,7 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
   };
 
   const getUnitDisplayName = (unitId: string): string => {
+    if (unitId.startsWith('srv-')) return `Server ${unitId.substring(4)}`;
     const type = getUnitType(unitId);
     return type === 'buoy' ? `Buoy ${unitId}` : (type === 'drifter' ? `Drifter ${unitId}` : `Shore Station ${unitId}`);
   };
@@ -373,6 +564,56 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
     });
   };
 
+  // LoRa node marker icon
+  const createLoraNodeIcon = (signalQuality: string = 'fair', isHighlighted: boolean = false) => {
+    const colorMap: Record<string, string> = {
+      excellent: '#10b981',
+      good: '#3b82f6',
+      fair: '#f59e0b',
+      poor: '#ef4444'
+    };
+    const color = colorMap[signalQuality] || colorMap.fair;
+    const borderColor = isHighlighted ? '#22c55e' : 'white';
+    const borderWidth = isHighlighted ? '3px' : '2px';
+    const boxShadow = isHighlighted ? '0 0 8px 2px rgba(34, 197, 94, 0.5)' : '0 1px 2px rgba(0,0,0,0.2)';
+
+    return L.divIcon({
+      className: 'custom-marker lora-marker',
+      html: `
+        <div style="
+          background-color: ${color};
+          width: 16px;
+          height: 16px;
+          border-radius: 50%;
+          border: ${borderWidth} solid ${borderColor};
+          box-shadow: ${boxShadow};
+          position: relative;
+        ">
+          <div style="
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            font-size: 8px;
+            font-weight: bold;
+          ">◉</div>
+        </div>
+      `,
+      iconSize: [16, 16],
+      iconAnchor: [8, 8],
+      popupAnchor: [0, -10]
+    });
+  };
+
+  // Helper to get signal quality from SNR
+  const getSignalQualityFromSNR = (snr: number): string => {
+    if (snr >= 10) return 'excellent';
+    if (snr >= 5) return 'good';
+    if (snr >= 0) return 'fair';
+    return 'poor';
+  };
+
   // Server marker icon
   const createServerIcon = (isRecent: boolean = true) => {
     const color = '#10b981';
@@ -472,7 +713,7 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
       }
     });
 
-    // Overrides removed — relying solely on log GPS data
+    // Overrides removed �� relying solely on log GPS data
 
     // Convert to final format
     const result: UnitGPSData[] = [];
@@ -508,7 +749,7 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
       } else {
         console.log(`📍 Final GPS data for ${unitId}:`,
           `(${latestPosition.latitude}, ${latestPosition.longitude})`,
-          hasOverride ? '🔧 OVERRIDE' : '📡 GPS'
+          hasOverride ? '�� OVERRIDE' : '📡 GPS'
         );
 
         // Filter tracks to remove any 0,0 points
@@ -1038,7 +1279,7 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
       // only animate if very recent (e.g., within last 20s)
       try {
         const ageMs = Date.now() - new Date(link.time).getTime();
-        if (ageMs < 20000) {
+        if (ageMs < 20000 && showCommsAnimations) {
           const unit = unitsGPSData.find(u => u.unitId === link.unitId);
           if (!unit) return;
           const start = [unit.latestPosition.latitude, unit.latestPosition.longitude] as [number, number];
@@ -1050,7 +1291,7 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
 
     // store for next comparison
     prevLinksRef.current = links.map(l => ({ ...l }));
-  }, [links, unitsGPSData]);
+  }, [links, unitsGPSData, showCommsAnimations]);
 
   // Insert highlight CSS once
   useEffect(() => {
@@ -1101,7 +1342,7 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
       return;
     }
 
-    // animate with a stagger so it's not overwhelming
+    // animate with a stagger so it's not overwhelming (but only if animations are enabled)
     console.log('MapView: Replaying last hops for', items.length, 'units', items.map(i => i.unitId));
     items.forEach((link, idx) => {
       const unit = unitsGPSData.find(u => u.unitId === link.unitId);
@@ -1113,12 +1354,16 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
       if (!mapRef.current) {
         // queue if map not ready
         console.log('MapView: mapRef not ready, queueing replay for', link.unitId, '->', link.serverId);
-        pendingReplayRef.current.push({ start, end, unitId: link.unitId, serverId: link.serverId });
+        if (showCommsAnimations) {
+          pendingReplayRef.current.push({ start, end, unitId: link.unitId, serverId: link.serverId });
+        }
       } else {
-        setTimeout(() => {
-          console.log('MapView: timeout fired for', link.unitId, '->', link.serverId, 'mapRef?', !!mapRef.current);
-          try { animateHop(start, end, 1000); } catch (e) { console.error('animateHop error', e); }
-        }, delay);
+        if (showCommsAnimations) {
+          setTimeout(() => {
+            console.log('MapView: timeout fired for', link.unitId, '->', link.serverId, 'mapRef?', !!mapRef.current);
+            try { animateHop(start, end, 1000); } catch (e) { console.error('animateHop error', e); }
+          }, delay);
+        }
       }
     });
 
@@ -1151,7 +1396,7 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
     }
 
     hasReplayedRef.current = true;
-  }, [links, unitsGPSData, viewMode]);
+  }, [links, unitsGPSData, viewMode, showCommsAnimations]);
 
   // animate a small circle moving from unit -> server and draw a fading solid line behind it
   const animateHop = (start: [number, number], end: [number, number], duration = 900) => {
@@ -1300,6 +1545,7 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
 
   // Manual replay helper - replays latest hop per unit immediately (for debugging/testing)
   const replayLatestHopsNow = () => {
+    if (!showCommsAnimations) return;
     console.log('MapView: manual replay triggered');
     const cutoff = Date.now() - (15 * 60 * 1000);
     const latestPerUnit = new Map();
@@ -1339,7 +1585,7 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
   return (
     <div className="space-y-4 md:space-y-3 overflow-x-hidden">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pt-2 pb-2">
+      <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pt-2 pb-2 relative z-50">
         <div className="flex items-center space-x-3">
           {showBack && (
             <Link to="/">
@@ -1366,15 +1612,45 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
         </div>
         
         <div className="hidden md:flex items-center space-x-2">
-          <Button
-            onClick={() => { replayLatestHopsNow(); }}
-            variant="outline"
-            size="sm"
-            className="flex items-center space-x-2"
-          >
-            <RefreshCw className="w-4 h-4" />
-            <span>Play Recent Hops</span>
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="outline"
+                size="sm"
+                className="flex items-center space-x-2"
+              >
+                <Settings className="w-4 h-4" />
+                <span>Settings</span>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56 z-[999]">
+              <DropdownMenuLabel>Map Options</DropdownMenuLabel>
+              <DropdownMenuSeparator />
+
+              <DropdownMenuItem onClick={() => { replayLatestHopsNow(); }}>
+                <RefreshCw className="w-4 h-4 mr-2" />
+                <span>Play Recent Hops</span>
+              </DropdownMenuItem>
+
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>Configuration</DropdownMenuLabel>
+
+              <DropdownMenuCheckboxItem
+                checked={satelliteView}
+                onCheckedChange={setSatelliteView}
+              >
+                <span>Satellite View</span>
+              </DropdownMenuCheckboxItem>
+
+              <DropdownMenuCheckboxItem
+                checked={darkModeMap}
+                onCheckedChange={setDarkModeMap}
+                disabled={satelliteView}
+              >
+                <span>Dark Mode Map</span>
+              </DropdownMenuCheckboxItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
 
           {lastUpdate && (
             <div className="text-sm text-slate-600 dark:text-slate-400">
@@ -1417,35 +1693,92 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
                   <TabsList className="w-full grid grid-cols-3 gap-2 bg-muted p-1 rounded-md">
                     <TabsTrigger className="rounded-md border border-slate-200 dark:border-slate-700 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground" value="units">Units</TabsTrigger>
                     <TabsTrigger className="rounded-md border border-slate-200 dark:border-slate-700 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground" value="sensors">Sensors</TabsTrigger>
-                    <TabsTrigger className="rounded-md border border-slate-200 dark:border-slate-700 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground" value="visuals">Visuals</TabsTrigger>
+                    <TabsTrigger className="rounded-md border border-slate-200 dark:border-slate-700 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground" value="comms">Comms</TabsTrigger>
                   </TabsList>
                 </CardHeader>
                 <CardContent className="p-3 space-y-3 flex-1 overflow-hidden">
                   <TabsContent value="units" className="space-y-3 h-full">
-                    <div>
-                      <Input placeholder="Search units" value={unitSearch} onChange={(e)=> setUnitSearch(e.target.value)} />
+                    <div className="space-y-2">
+                      <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">Unit Type</div>
+                      <div className="space-y-1 pl-2">
+                        {(['buoy', 'drifter', 'shore-station', 'server'] as const).map((type) => {
+                          const Icon = type === 'buoy' ? Waves : (type === 'drifter' ? Wind : (type === 'server' ? AlertCircle : AlertCircle));
+                          return (
+                            <label key={type} className="flex items-center gap-2 cursor-pointer text-xs hover:bg-slate-100 dark:hover:bg-slate-700 p-1.5 rounded transition-colors">
+                              <input
+                                type="checkbox"
+                                checked={visibleUnitTypes.has(type)}
+                                onChange={(e) => {
+                                  const newTypes = new Set(visibleUnitTypes);
+                                  if (e.target.checked) {
+                                    newTypes.add(type);
+                                  } else {
+                                    newTypes.delete(type);
+                                  }
+                                  setVisibleUnitTypes(newTypes);
+                                }}
+                                className="rounded w-3.5 h-3.5 cursor-pointer"
+                              />
+                              <Icon className="w-4 h-4 text-slate-600 dark:text-slate-400" />
+                              <span className="capitalize">{type === 'server' ? 'Server' : type}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
-                      <div>Total <div className="font-medium">{unitsGPSData.length}</div></div>
-                      <div>Online <div className="font-medium">{unitsGPSData.filter(u=> isRecentPosition(u.latestPosition.time)).length}</div></div>
-                      <div>Offline <div className="font-medium">{Math.max(0, unitsGPSData.length - unitsGPSData.filter(u=> isRecentPosition(u.latestPosition.time)).length)}</div></div>
+                    <div className="space-y-2">
+                      <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">Status</div>
+                      <div className="space-y-1 pl-2">
+                        {(['online', 'offline'] as const).map((status) => {
+                          const Icon = status === 'online' ? Wifi : WifiOff;
+                          const color = status === 'online' ? 'text-green-600 dark:text-green-400' : 'text-slate-600 dark:text-slate-400';
+                          return (
+                            <label key={status} className="flex items-center gap-2 cursor-pointer text-xs hover:bg-slate-100 dark:hover:bg-slate-700 p-1.5 rounded transition-colors">
+                              <input
+                                type="checkbox"
+                                checked={visibleStatuses.has(status)}
+                                onChange={(e) => {
+                                  const newStatuses = new Set(visibleStatuses);
+                                  if (e.target.checked) {
+                                    newStatuses.add(status);
+                                  } else {
+                                    newStatuses.delete(status);
+                                  }
+                                  setVisibleStatuses(newStatuses);
+                                }}
+                                className="rounded w-3.5 h-3.5 cursor-pointer"
+                              />
+                              <Icon className={`w-4 h-4 ${color}`} />
+                              <span className="capitalize">{status}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <div className="flex-1 overflow-auto px-2 space-y-1">
-                      {unitsGPSData.filter(u => {
-                        if (!unitSearch) return true;
-                        const s = unitSearch.toLowerCase();
-                        return u.unitId.toLowerCase().includes(s) || getUnitDisplayName(u.unitId).toLowerCase().includes(s);
-                      }).slice(0,12).map(u => (
-                        <div key={u.unitId} className="flex items-center justify-between p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer" onClick={() => { if (mapRef.current) mapRef.current.flyTo([u.latestPosition.latitude, u.latestPosition.longitude], 14, { duration: 0.6 }); }}>
-                          <div>
-                            <div className="text-sm font-medium">{u.unitId}</div>
-                            <div className="text-xs text-slate-500">{new Date(u.latestPosition.time).toLocaleTimeString()}</div>
-                          </div>
-                          <div className="text-xs text-slate-600">
-                            {getBriefForUnit(u.unitId)}
-                          </div>
-                        </div>
-                      ))}
+                    <div className="space-y-2">
+                      <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">Display</div>
+                      <div className="space-y-1 pl-2">
+                        <label className="flex items-center gap-2 cursor-pointer text-xs hover:bg-slate-100 dark:hover:bg-slate-700 p-1.5 rounded transition-colors">
+                          <input
+                            type="checkbox"
+                            checked={showBattery}
+                            onChange={(e) => setShowBattery(e.target.checked)}
+                            className="rounded w-3.5 h-3.5 cursor-pointer"
+                          />
+                          <Eye className="w-4 h-4 text-slate-600 dark:text-slate-400" />
+                          <span>Show Battery %</span>
+                        </label>
+                        <label className="flex items-center gap-2 cursor-pointer text-xs hover:bg-slate-100 dark:hover:bg-slate-700 p-1.5 rounded transition-colors">
+                          <input
+                            type="checkbox"
+                            checked={showCharlestonGeofence}
+                            onChange={(e) => setShowCharlestonGeofence(e.target.checked)}
+                            className="rounded w-3.5 h-3.5 cursor-pointer"
+                          />
+                          <AlertCircle className="w-4 h-4 text-slate-600 dark:text-slate-400" />
+                          <span>Charleston Area Only</span>
+                        </label>
+                      </div>
                     </div>
                   </TabsContent>
 
@@ -1466,6 +1799,30 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
                         className="w-full"
                       >
                         Battery (%)
+                      </Button>
+                      <Button
+                        variant={showWindSpeed ? 'default' : 'outline'}
+                        size="sm"
+                        onClick={() => setShowWindSpeed(s => !s)}
+                        className="w-full"
+                      >
+                        Wind Speed
+                      </Button>
+                      <Button
+                        variant={showCurrent ? 'default' : 'outline'}
+                        size="sm"
+                        onClick={() => setShowCurrent(s => !s)}
+                        className="w-full"
+                      >
+                        Current
+                      </Button>
+                      <Button
+                        variant={showWaveHeight ? 'default' : 'outline'}
+                        size="sm"
+                        onClick={() => setShowWaveHeight(s => !s)}
+                        className="w-full"
+                      >
+                        Wave Height
                       </Button>
                     </div>
 
@@ -1501,7 +1858,7 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
                           <div className="max-h-24 overflow-auto mt-1 text-xs text-slate-700 dark:text-slate-300">
                             {batteryUnits.length === 0 && <div className="text-xs text-slate-500">No battery data found in recent logs.</div>}
                             {batteryUnits.slice(0,20).map(u => (
-                              <div key={u.id} className="py-0.5">{u.id}: {u.bp != null ? `${Math.round(u.bp)}%` : `${u.lv?.toFixed(2)}V (${u.pct}%)`}</div>
+                              <div key={u.id} className="py-0.5">{u.id}: {u.bp != null ? `${Math.round(u.bp)}%` : `${(u.lv || 0).toFixed(2)}V (${u.pct}%)`}</div>
                             ))}
                           </div>
 
@@ -1512,29 +1869,150 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
                         </div>
                       );
                     })()}
+
+                    {showWindSpeed && (
+                      <div className="text-sm p-2 bg-slate-50 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
+                        <div className="font-medium text-slate-900 dark:text-slate-100 mb-2">Wind Speed</div>
+                        <div className="text-xs text-slate-600 dark:text-slate-400">
+                          <div className="py-2 text-slate-500 dark:text-slate-500">No wind speed data available yet</div>
+                        </div>
+                      </div>
+                    )}
+
+                    {showCurrent && (
+                      <div className="text-sm p-2 bg-slate-50 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
+                        <div className="font-medium text-slate-900 dark:text-slate-100 mb-2">Current</div>
+                        <div className="text-xs text-slate-600 dark:text-slate-400">
+                          <div className="py-2 text-slate-500 dark:text-slate-500">No current data available yet</div>
+                        </div>
+                      </div>
+                    )}
+
+                    {showWaveHeight && (
+                      <div className="text-sm p-2 bg-slate-50 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
+                        <div className="font-medium text-slate-900 dark:text-slate-100 mb-2">Wave Height</div>
+                        <div className="text-xs text-slate-600 dark:text-slate-400">
+                          <div className="py-2 text-slate-500 dark:text-slate-500">No wave height data available yet</div>
+                        </div>
+                      </div>
+                    )}
                   </TabsContent>
 
-                  <TabsContent value="visuals" className="space-y-3">
+                  <TabsContent value="comms" className="space-y-3 h-full flex flex-col">
                     <div className="flex items-center justify-between">
-                      <div className="text-sm">Satellite imagery</div>
-                      <Switch checked={satelliteView} onCheckedChange={setSatelliteView} />
+                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Message Animations</span>
+                      <Button
+                        variant={showCommsAnimations ? 'default' : 'outline'}
+                        size="sm"
+                        onClick={() => setShowCommsAnimations(s => !s)}
+                        className="h-7 px-3 text-xs"
+                      >
+                        {showCommsAnimations ? 'On' : 'Off'}
+                      </Button>
                     </div>
-                    <div className="flex items-center justify-between">
-                      <div className="text-sm">Unit status</div>
-                      <Switch checked={showUnitStatus} onCheckedChange={setShowUnitStatus} />
+                    {/* Sub-tabs for communications protocols */}
+                    <Tabs defaultValue="lora" className="flex flex-col h-full">
+                      <TabsList className="w-full grid grid-cols-3 gap-1 bg-muted p-1 rounded-md">
+                        <TabsTrigger className="rounded-md border border-slate-200 dark:border-slate-700 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground text-xs" value="lora">LoRa</TabsTrigger>
+                        <TabsTrigger className="rounded-md border border-slate-200 dark:border-slate-700 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground text-xs" value="meshrider">MeshRider</TabsTrigger>
+                        <TabsTrigger className="rounded-md border border-slate-200 dark:border-slate-700 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground text-xs" value="mpu5">MPU5</TabsTrigger>
+                      </TabsList>
+
+                      <TabsContent value="lora" className="space-y-3 h-full overflow-auto">
+                    {loraConnectionStatus === 'error' && (
+                      <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-2 text-xs text-red-700 dark:text-red-300">
+                        Unable to connect to LoRa network
+                      </div>
+                    )}
+
+                    {loraStats && (
+                      <div className="space-y-2 text-xs">
+                        <div className="p-2 bg-slate-100 dark:bg-slate-800 rounded-lg space-y-1">
+                          <div className="font-semibold text-slate-900 dark:text-slate-100">Quick Stats</div>
+                          <div className="text-slate-700 dark:text-slate-300">
+                            <div>• {loraStats.total_nodes} Active Nodes</div>
+                            <div>• Avg Signal: {(loraStats.average_snr || 0).toFixed(1)} dB SNR</div>
+                            <div>• Avg RSSI: {(loraStats.average_rssi || 0).toFixed(0)} dBm</div>
+                            <div>• Positioned: {loraStats.nodes_with_position}/{loraStats.total_nodes}</div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    <div>
+                      <Input
+                        placeholder="Search nodes..."
+                        value={loraSearch}
+                        onChange={(e) => setLoraSearch(e.target.value)}
+                        className="h-8 text-xs"
+                      />
                     </div>
-                    <div className="flex items-center justify-between">
-                      <div className="text-sm">Show GPS tracks</div>
-                      <Switch checked={showTracks} onCheckedChange={setShowTracks} />
+
+                    <div className="flex-1 overflow-auto px-2 space-y-1">
+                      {loraNodes.filter(node => {
+                        if (!loraSearch) return true;
+                        const s = loraSearch.toLowerCase();
+                        return (node.longName?.toLowerCase().includes(s) ||
+                                node.shortName?.toLowerCase().includes(s) ||
+                                node.id?.toLowerCase().includes(s));
+                      }).slice(0, 15).map(node => {
+                        const quality = getSignalQualityFromSNR(node.snr || 0);
+                        const qualityLabel = quality === 'excellent' ? '✓✓' : quality === 'good' ? '✓' : quality === 'fair' ? '~' : '✗';
+                        return (
+                          <div
+                            key={node.id}
+                            className="p-1.5 rounded bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer text-xs"
+                            onClick={() => {
+                              if (node.position && mapRef.current) {
+                                mapRef.current.flyTo([node.position.latitude, node.position.longitude], 14, { duration: 0.6 });
+                              }
+                            }}
+                          >
+                            <div className="flex items-start justify-between">
+                              <div className="flex-1 min-w-0">
+                                <div className="font-medium text-slate-900 dark:text-slate-100 truncate">{node.longName}</div>
+                                <div className="text-slate-500 dark:text-slate-400 truncate">{node.shortName}</div>
+                                {node.position && node.position.latitude != null && node.position.longitude != null && (
+                                  <div className="text-slate-500 dark:text-slate-400 text-xs mt-1">
+                                    {(node.position.latitude || 0).toFixed(4)}, {(node.position.longitude || 0).toFixed(4)}
+                                  </div>
+                                )}
+                              </div>
+                              <div className="flex-shrink-0 ml-1 text-right">
+                                <div className={`text-xs font-semibold ${
+                                  quality === 'excellent' ? 'text-green-600 dark:text-green-400' :
+                                  quality === 'good' ? 'text-blue-600 dark:text-blue-400' :
+                                  quality === 'fair' ? 'text-yellow-600 dark:text-yellow-400' :
+                                  'text-red-600 dark:text-red-400'
+                                }`}>
+                                  {qualityLabel}
+                                </div>
+                                <div className="text-slate-500 dark:text-slate-400">{(node.snr || 0).toFixed(1)}dB</div>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                      {loraNodes.length === 0 && !loraLoading && (
+                        <div className="text-xs text-slate-500 dark:text-slate-400 text-center py-4">No nodes available</div>
+                      )}
                     </div>
-                    <div className="flex items-center justify-between">
-                      <div className="text-sm">Show server links</div>
-                      <Switch checked={showServerLinks} onCheckedChange={setShowServerLinks} />
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <div className="text-sm">Recent (3h)</div>
-                      <Switch checked={serverLinksRecentOnly} onCheckedChange={setServerLinksRecentOnly} disabled={!showServerLinks} />
-                    </div>
+                      </TabsContent>
+
+                      <TabsContent value="meshrider" className="space-y-3 h-full flex items-center justify-center">
+                        <div className="text-center text-slate-500 dark:text-slate-400">
+                          <div className="text-sm font-medium">MeshRider</div>
+                          <div className="text-xs mt-1">Coming soon</div>
+                        </div>
+                      </TabsContent>
+
+                      <TabsContent value="mpu5" className="space-y-3 h-full flex items-center justify-center">
+                        <div className="text-center text-slate-500 dark:text-slate-400">
+                          <div className="text-sm font-medium">MPU5</div>
+                          <div className="text-xs mt-1">Coming soon</div>
+                        </div>
+                      </TabsContent>
+                    </Tabs>
                   </TabsContent>
                 </CardContent>
               </Tabs>
@@ -1577,6 +2055,11 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
                       attribution='Tiles &copy; Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community'
                       url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
                     />
+                  ) : darkModeMap ? (
+                    <TileLayer
+                      attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+                      url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+                    />
                   ) : (
                     <TileLayer
                       attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
@@ -1587,7 +2070,7 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
                   <MapReady mapRef={mapRef} pendingReplayRef={pendingReplayRef} />
 
                   {/* Server markers */}
-                  {servers.map((srv) => {
+                  {visibleUnitTypes.has('server') && servers.map((srv) => {
                     // Skip invalid server coordinates at 0,0
                     if (isZeroCoord(srv.latitude, srv.longitude)) return null;
                     const isRecent = Date.now() - new Date(srv.lastSeen).getTime() < RECENT_LINK_WINDOW_MS;
@@ -1597,8 +2080,8 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
                         <Popup>
                           <div className="space-y-1 text-sm">
                             <div className="font-semibold">Server {srv.id}</div>
-                            <div>Lat: {srv.latitude.toFixed(6)}</div>
-                            <div>Lng: {srv.longitude.toFixed(6)}</div>
+                            <div>Lat: {(srv.latitude || 0).toFixed(6)}</div>
+                            <div>Lng: {(srv.longitude || 0).toFixed(6)}</div>
                             <div>Last Seen: {new Date(srv.lastSeen).toLocaleString()}</div>
                             <div className="text-xs text-muted-foreground">Messages: {srv.count}</div>
                           </div>
@@ -1640,7 +2123,114 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
                     );
                   })}
 
-                  {unitsGPSData.map((unit) => {
+                  {/* LoRa mesh node markers - only show when LoRa tab might be active, but rendered for map display */}
+                  {/* Connection lines from selected unit to visible nodes */}
+                  {selectedUnit && selectedUnitLoraNodes.map((node) => {
+                    const selectedUnitData = unitsGPSData.find(u => u.unitId === selectedUnit);
+                    if (!selectedUnitData || !node.position || node.position.latitude == null || node.position.longitude == null) return null;
+
+                    const quality = (node.snr || 0);
+                    let lineColor = '#ef4444'; // poor
+                    if (quality >= 7) lineColor = '#10b981'; // excellent
+                    else if (quality >= 4) lineColor = '#3b82f6'; // good
+                    else if (quality >= 0) lineColor = '#f59e0b'; // fair
+
+                    return (
+                      <Polyline
+                        key={`connection-${selectedUnit}-${node.id}`}
+                        positions={[
+                          [selectedUnitData.latestPosition.latitude, selectedUnitData.latestPosition.longitude],
+                          [node.position.latitude, node.position.longitude]
+                        ]}
+                        color={lineColor}
+                        weight={2}
+                        opacity={0.6}
+                        dashArray="5, 5"
+                        pane={'messagePane'}
+                      >
+                        <Popup>
+                          <div className="space-y-2 text-sm">
+                            <div className="font-semibold">Connection Data</div>
+                            <div className="border-t pt-2">
+                              <div className="text-xs font-medium text-slate-600 dark:text-slate-400">From</div>
+                              <div>{selectedUnit}</div>
+                            </div>
+                            <div className="border-t pt-2">
+                              <div className="text-xs font-medium text-slate-600 dark:text-slate-400">To</div>
+                              <div className="font-medium">{node.longName}</div>
+                              <div className="text-xs text-slate-500">{node.shortName}</div>
+                            </div>
+                            <div className="border-t pt-2">
+                              <div className="text-xs font-medium text-slate-600 dark:text-slate-400">Signal Quality</div>
+                              <div>SNR: <span className="font-medium">{(node.snr || 0).toFixed(1)} dB</span></div>
+                              <div>RSSI: <span className="font-medium">{(node.rssi || 0).toFixed(0)} dBm</span></div>
+                            </div>
+                            <div className="border-t pt-2">
+                              <div className="text-xs font-medium text-slate-600 dark:text-slate-400">Last Heard</div>
+                              <div className="text-xs">{new Date((node.lastHeard || 0) * 1000).toLocaleString()}</div>
+                            </div>
+                          </div>
+                        </Popup>
+                      </Polyline>
+                    );
+                  })}
+
+                  {loraNodes.map((node) => {
+                    if (!node.position || node.position.latitude == null || node.position.longitude == null || isZeroCoord(node.position.latitude, node.position.longitude)) return null;
+
+                    // Check if this node is visible to the selected unit
+                    const isVisibleToSelectedUnit = selectedUnit && selectedUnitLoraNodes.some(n => n.id === node.id);
+
+                    const quality = getSignalQualityFromSNR(node.snr || 0);
+                    const icon = createLoraNodeIcon(quality, isVisibleToSelectedUnit);
+                    return (
+                      <Marker
+                        key={`lora-${node.id}`}
+                        position={[node.position.latitude, node.position.longitude]}
+                        icon={icon}
+                        title={node.longName}
+                        pane={'systemsPane'}
+                      >
+                        <Popup>
+                          <div className="space-y-2 text-sm">
+                            <div className="font-semibold">{node.longName}</div>
+                            <div className="text-xs text-slate-600">{node.shortName} ({node.hwModel})</div>
+                            <div className="space-y-1">
+                              <div><strong>Position:</strong></div>
+                              <div>Lat: {(node.position.latitude || 0).toFixed(6)}</div>
+                              <div>Lng: {(node.position.longitude || 0).toFixed(6)}</div>
+                              {node.position.altitude && <div>Alt: {node.position.altitude}m</div>}
+                            </div>
+                            <div className="space-y-1">
+                              <div><strong>Signal Quality:</strong></div>
+                              <div>SNR: {(node.snr || 0).toFixed(1)} dB</div>
+                              <div>RSSI: {(node.rssi || 0).toFixed(0)} dBm</div>
+                            </div>
+                            {node.deviceMetrics && (
+                              <div className="space-y-1">
+                                <div><strong>Metrics:</strong></div>
+                                <div>Battery: {node.deviceMetrics.batteryLevel}%</div>
+                                <div>Channel: {(node.deviceMetrics.channelUtilization || 0).toFixed(1)}%</div>
+                                <div>TX: {(node.deviceMetrics.airUtilTx || 0).toFixed(1)}%</div>
+                              </div>
+                            )}
+                            <div className="text-xs text-slate-500">
+                              Last heard: {new Date((node.lastHeard || 0) * 1000).toLocaleTimeString()}
+                            </div>
+                          </div>
+                        </Popup>
+                      </Marker>
+                    );
+                  })}
+
+                  {unitsGPSData.filter((unit) => {
+                    if (!visibleUnitTypes.has(unit.unitType)) return false;
+                    const isOnline = isRecentPosition(unit.latestPosition.time);
+                    const status = isOnline ? 'online' : 'offline';
+                    if (!visibleStatuses.has(status)) return false;
+                    if (showCharlestonGeofence && !isWithinCharlestonGeofence(unit.latestPosition.latitude, unit.latestPosition.longitude)) return false;
+                    return true;
+                  }).map((unit) => {
                     // Skip units that are at 0,0 just in case
                     if (isZeroCoord(unit.latestPosition.latitude, unit.latestPosition.longitude)) return null;
 
@@ -1701,7 +2291,7 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
                                       <div className="font-medium">Rx-LIVE</div>
                                       <div>Detections: {sensor.detectionCount}</div>
                                       <div>Pings: {sensor.pingCount}</div>
-                                      <div className="text-xs text-muted-foreground">Volt: {sensor.lineVoltage.toFixed(2)}V</div>
+                                      <div className="text-xs text-muted-foreground">Volt: {(sensor.lineVoltage || 0).toFixed(2)}V</div>
                                     </div>
                                   )}
                                   {showBattery && batteryPct != null && (
@@ -1723,8 +2313,8 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
                               </div>
                               <div className="space-y-1 text-sm">
                                 <div><strong>Position:</strong></div>
-                                <div>Lat: {unit.latestPosition.latitude.toFixed(6)}</div>
-                                <div>Lng: {unit.latestPosition.longitude.toFixed(6)}</div>
+                                <div>Lat: {(unit.latestPosition.latitude || 0).toFixed(6)}</div>
+                                <div>Lng: {(unit.latestPosition.longitude || 0).toFixed(6)}</div>
                                 {!isOverride && unit.latestPosition.altitude && (
                                   <div>Alt: {unit.latestPosition.altitude}m</div>
                                 )}

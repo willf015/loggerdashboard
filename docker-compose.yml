@@ -1,6 +1,6 @@
 # Docker Compose configuration for TIDE Dashboard with OAuth Server
 # Supports development, staging, and production environments
-
+# Load environment from .env.local for local development configuration
 
 services:
   # Main TIDE Dashboard Application
@@ -15,8 +15,16 @@ services:
       - .:/app
       - /app/node_modules
       - /app/oauth-server/node_modules
+    env_file:
+      - .env.local
+    environment:
+      - MESHTASTIC_API_URL=http://meshtastic-api:8000
+      - MESHTASTIC_AGGREGATOR_URL=http://meshtastic-aggregator:8002
+      - OAUTH_TOKEN_ENDPOINT=http://oauth-server:8090/oauth/token
     depends_on:
       - oauth-server
+      - meshtastic-api
+      - meshtastic-aggregator
     networks:
       - tide-network
     restart: unless-stopped
@@ -39,6 +47,8 @@ services:
     volumes:
       - ./oauth-server:/app/oauth-server
       - /app/oauth-server/node_modules
+    env_file:
+      - .env.local
     networks:
       - tide-network
     restart: unless-stopped
@@ -64,6 +74,50 @@ services:
       timeout: 10s
       retries: 3
       start_period: 5s
+
+  # Meshtastic API Server
+  meshtastic-api:
+    build: ./meshtastic-api
+    container_name: meshtastic-api
+    ports:
+      - "8001:8000"
+    volumes:
+      - ./meshtastic-api:/app
+    networks:
+      - tide-network
+    environment:
+      - MESHTASTIC_DEVICE=/dev/ttyACM0
+    devices:
+      - /dev/ttyACM0:/dev/ttyACM0
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # Meshtastic Aggregator - Collects data from multiple meshtastic-api sources
+  meshtastic-aggregator:
+    build: ./meshtastic-aggregator
+    container_name: meshtastic-aggregator
+    ports:
+      - "8002:8002"
+    environment:
+      - PORT=8002
+      - LOCAL_MESHTASTIC_URL=http://meshtastic-api:8000
+      - SYNC_INTERVAL_MS=30000
+    depends_on:
+      - meshtastic-api
+    networks:
+      - tide-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
 
 #  # PostgreSQL Database (for production-like testing)
 #  postgres:
@@ -92,4 +146,4 @@ networks:
     driver: bridge
     ipam:
       config:
-        - subnet: 172.20.0.0/16
+        - subnet: 172.21.0.0/16

@@ -764,15 +764,7 @@ function UnitSection({ group, units, dashboardConfig, logs, isCompressedView, mo
               {group.name}
             </h3>
             {!isCompressedView && (
-              <div className="flex items-center space-x-2 mt-1">
-                <div
-                  className="w-3 h-3 rounded-full"
-                  style={{ backgroundColor: group.icon.backgroundColor }}
-                ></div>
-                <span className="text-sm text-slate-600 dark:text-slate-300">
-                  {units.length} {units.length === 1 ? 'unit' : 'units'} active
-                </span>
-              </div>
+              <div className="flex items-center gap-2 mt-1"><div className="w-3 h-3 rounded-full" style={{ backgroundColor: group.icon.backgroundColor }} /><span className="text-sm text-slate-600 dark:text-slate-300">{units.length} {units.length === 1 ? 'unit' : 'units'} active</span></div>
             )}
             {isCompressedView && (
               <span className="text-xs text-slate-600 dark:text-slate-300">

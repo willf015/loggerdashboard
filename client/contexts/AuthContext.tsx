@@ -191,35 +191,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         body: JSON.stringify(credentials),
       });
 
-      console.log('📡 OAuth response received:', {
+      console.log('�� OAuth response received:', {
         status: response.status,
         statusText: response.statusText,
         contentType: response.headers.get('content-type'),
         ok: response.ok
       });
 
-      // Read response text from a clone to avoid "body stream already read" errors if something else consumed it
-      let responseText: string;
-      try {
-        responseText = await response.clone().text();
-      } catch (readError) {
-        console.error('Failed to read OAuth response:', readError);
-        return { success: false, error: 'Failed to read server response' };
-      }
-
-      // Check if response is JSON
+      // Check if response is JSON before attempting to parse
       const contentType = response.headers.get('content-type');
       if (!contentType || !contentType.includes('application/json')) {
-        console.error('OAuth response is not JSON:', response.status, response.statusText, responseText);
+        console.error('OAuth response is not JSON:', response.status, response.statusText);
         return { success: false, error: `Server error: ${response.status} ${response.statusText}` };
       }
 
-      // Parse JSON from the text we already read
+      // Clone the response to read the body
+      const clonedResponse = response.clone();
+
+      // Parse JSON from the clone
       let data;
       try {
-        data = JSON.parse(responseText);
+        data = await clonedResponse.json();
       } catch (parseError) {
-        console.error('Failed to parse OAuth response as JSON:', parseError, 'Response text:', responseText);
+        console.error('Failed to parse OAuth response as JSON:', parseError);
+        // Try to get text for debugging
+        try {
+          const text = await response.text();
+          console.error('Response text was:', text);
+        } catch (textError) {
+          console.error('Could not read response text:', textError);
+        }
         return { success: false, error: 'Invalid server response' };
       }
 

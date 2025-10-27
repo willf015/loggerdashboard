@@ -1,0 +1,17 @@
+version: '3.8'
+
+services:
+  meshtastic-aggregator:
+    build: .
+    container_name: meshtastic-aggregator
+    ports:
+      - "8002:8002"
+    environment:
+      PORT: 8002
+    restart: unless-stopped
+    networks:
+      - mesh-network
+
+networks:
+  mesh-network:
+    driver: bridge

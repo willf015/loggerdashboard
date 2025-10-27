@@ -15,6 +15,10 @@ import { getUnitPingStatus, runUnitPingNow } from './routes/pinger';
 import { startPinger } from './services/pinger';
 // Admin routes
 import { submitAccountRequest, listAccountRequests, updateAccountRequestStatus, createUserAdmin, getUsersAdmin, updateUserAllowedUnits } from './routes/admin';
+// Meshtastic routes
+import { checkMeshtasticHealth, getMeshtasticStatus, getMeshtasticNodes, getMeshtasticNode, getMeshtasticNetworkStats, sendMeshtasticMessage, getMeshtasticChannels } from './routes/meshtastic';
+// Meshtastic Aggregator routes
+import { getAggregatorSources, getAggregatorNodes, getAggregatorNode, getAggregatorMessages, getAggregatorStats, getSourceNodes, getSourceMessages, checkAggregatorHealth, pingAggregator } from './routes/aggregator';
 
 export function createServer() {
   // Fix OAuth scope issue by removing problematic scope
@@ -97,6 +101,26 @@ export function createServer() {
   // Unit IP ping status endpoints (protected)
   app.get('/api/unit-ping/status', getUnitPingStatus);
   app.post('/api/unit-ping/run', authMiddleware, runUnitPingNow);
+
+  // Meshtastic network endpoints (public health check, protected for other operations)
+  app.get('/api/meshtastic/health', checkMeshtasticHealth);
+  app.get('/api/meshtastic/status', getMeshtasticStatus);
+  app.get('/api/meshtastic/nodes', getMeshtasticNodes);
+  app.get('/api/meshtastic/channels', getMeshtasticChannels);
+  app.get('/api/meshtastic/nodes/:nodeId', getMeshtasticNode);
+  app.get('/api/meshtastic/network/stats', getMeshtasticNetworkStats);
+  app.post('/api/meshtastic/message', authMiddleware, sendMeshtasticMessage);
+
+  // Meshtastic Aggregator endpoints (proxy to aggregator service)
+  app.get('/api/aggregator/ping', pingAggregator);
+  app.get('/api/aggregator/health', checkAggregatorHealth);
+  app.get('/api/aggregator/sources', getAggregatorSources);
+  app.get('/api/aggregator/nodes', getAggregatorNodes);
+  app.get('/api/aggregator/nodes/:nodeId', getAggregatorNode);
+  app.get('/api/aggregator/messages', getAggregatorMessages);
+  app.get('/api/aggregator/stats', getAggregatorStats);
+  app.get('/api/aggregator/source/:sourceId/nodes', getSourceNodes);
+  app.get('/api/aggregator/source/:sourceId/messages', getSourceMessages);
 
   // Start background pinger
   startPinger();

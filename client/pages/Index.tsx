@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertCircle, Database, RefreshCw, Settings, Cog, Map as MapIcon, Moon, Sun, X, FileText, Grid3X3, Grid2X2, Link as LinkIcon } from "lucide-react";
+import { AlertCircle, Database, RefreshCw, Settings, Cog, Map as MapIcon, Moon, Sun, X, FileText, Grid3X3, Grid2X2, Link as LinkIcon, Radio, Network } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import MenuButton from '@/components/ui/MenuButton';
@@ -100,7 +100,7 @@ const getExternalLogsOverrideBase = (): string | null => {
   return null;
 };
 
-const directFetchExternalLogs = async (signal?: AbortSignal, limit?: number, sinceISO?: string): Promise<Response> => {
+const directFetchExternalLogs = async (signal?: AbortSignal, limit?: number, sinceISO?: string): Promise<Response | null> => {
   const bases: string[] = [];
   const override = getExternalLogsOverrideBase();
   if (override) bases.push(override);
@@ -117,13 +117,31 @@ const directFetchExternalLogs = async (signal?: AbortSignal, limit?: number, sin
     try {
       const ctrl = new AbortController();
       const to = setTimeout(() => ctrl.abort(), 5000);
-      const resp = await fetch(b.replace(/\/$/, '') + '/logs' + q, { headers: { Accept: 'application/json' }, signal: signal ?? ctrl.signal, credentials: 'omit' });
-      clearTimeout(to);
-      if (resp.ok) return resp;
-      last = resp;
-    } catch {}
+      let resp: Response | null = null;
+      try {
+        resp = await fetch(b.replace(/\/$/, '') + '/logs' + q, {
+          headers: { Accept: 'application/json' },
+          signal: signal ?? ctrl.signal,
+          credentials: 'omit',
+          mode: 'cors'
+        });
+        clearTimeout(to);
+        if (resp && resp.ok) return resp;
+        if (resp) last = resp;
+      } catch (fetchErr) {
+        clearTimeout(to);
+        // Only log AbortError if it's not from a timeout we triggered
+        if (!(fetchErr instanceof DOMException && fetchErr.name === 'AbortError')) {
+          console.debug(`Failed to fetch from ${b}:`, fetchErr instanceof Error ? fetchErr.message : String(fetchErr));
+        }
+      } finally {
+        clearTimeout(to);
+      }
+    } catch (err) {
+      console.debug(`Error attempting to fetch from ${b}:`, err instanceof Error ? err.message : String(err));
+    }
   }
-  return last as Response;
+  return last;
 };
 
 export default function Index() {
@@ -265,11 +283,15 @@ export default function Index() {
       const proxyAttempt = (async () => {
         const t0 = performance.now();
         try {
-          const r = await authenticatedGet(`/api/external-logs?limit=${limitParam}${sinceParam}`, { cache: 'no-cache', headers: { 'X-Silent': '1' } });
+          const r = await authenticatedGet(`/api/external-logs?limit=${limitParam}${sinceParam}`, {
+            cache: 'no-cache',
+            headers: { 'X-Silent': '1' }
+          });
           const elapsed = Math.round(performance.now() - t0);
           return { kind: 'proxy' as const, ok: r.ok, response: r, elapsed };
         } catch (e) {
           const elapsed = Math.round(performance.now() - t0);
+          console.debug('Proxy fetch attempt error:', e instanceof Error ? e.message : String(e));
           return { kind: 'proxy' as const, ok: false, response: undefined as any, elapsed };
         }
       })();
@@ -280,22 +302,35 @@ export default function Index() {
           await new Promise(r => setTimeout(r, 300));
           const r = await directFetchExternalLogs(undefined, dashboardConfig?.logsConfig?.fetchLimit ?? 2000, sinceISO || undefined);
           const elapsed = Math.round(performance.now() - t0);
-          return { kind: 'direct' as const, ok: !!r && r.ok, response: r, elapsed };
+          return { kind: 'direct' as const, ok: r !== null && r.ok, response: r || (undefined as any), elapsed };
         } catch (e) {
           const elapsed = Math.round(performance.now() - t0);
+          console.debug('Direct fetch attempt error:', e instanceof Error ? e.message : String(e));
           return { kind: 'direct' as const, ok: false, response: undefined as any, elapsed };
         }
       })();
 
       const settled = await Promise.allSettled([proxyAttempt, directAttempt]);
       const results = settled
-        .map(s => (s.status === 'fulfilled' ? s.value : null))
+        .map(s => {
+          try {
+            return s.status === 'fulfilled' ? s.value : null;
+          } catch (e) {
+            console.debug('Error in Promise.allSettled result:', e);
+            return null;
+          }
+        })
         .filter(Boolean) as Array<{ kind: 'proxy'|'direct'; ok: boolean; response: Response; elapsed: number }>;
 
       // Choose first successful by lowest elapsed
-      const okResults = results.filter(r => r.ok);
+      const okResults = results.filter(r => r && r.ok && r.response);
       if (okResults.length === 0) {
-        throw new Error('No successful response from proxy or direct');
+        setError('Unable to connect to log server');
+        setConnectionStatus('error');
+        setLogs([]);
+        setLastUpdate(new Date());
+        setLoading(false);
+        return;
       }
       okResults.sort((a, b) => a.elapsed - b.elapsed);
       const response = okResults[0].response;
@@ -621,7 +656,7 @@ export default function Index() {
   // Manual retry function
   const retryConnection = () => {
     if (!mountedRef.current) return;
-    console.log('🔄 Manually retrying connection...');
+    console.log('���� Manually retrying connection...');
     setError(null);
     fetchLogs();
   };
@@ -757,27 +792,12 @@ export default function Index() {
 
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/30 to-purple-50/30 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900 flex group overflow-x-hidden">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/30 to-purple-50/30 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900 flex overflow-x-hidden">
       {/* Left Sidebar (desktop) and Top Sticky Bar (mobile) */}
       {/* Desktop sidebar */}
-      <aside className={`hidden md:flex fixed left-0 top-0 h-full z-60 bg-white/90 dark:bg-slate-900/90 backdrop-blur-sm border-r border-slate-200/60 dark:border-slate-700/60 flex-col transition-all duration-300 ${activeView === 'map' ? 'w-80' : 'w-16 group-hover:w-64'}`} aria-label="Primary navigation">
-        {/* Sidebar Header */}
-        <div className="p-4 border-b border-slate-200/60 dark:border-slate-700/60">
-          <div className="flex items-center space-x-3">
-            <img
-              src="https://cdn.builder.io/api/v1/image/assets%2Fbe3fca700613434a8d4f3b2920dcd7a4%2F2ee936fe9bd1446b988f19a386a853f9?format=webp&width=800"
-              alt="CHS TIDE logo"
-              className="w-8 h-8 rounded-full ring-1 ring-slate-200 dark:ring-slate-700 object-cover flex-shrink-0"
-            />
-            <div className="opacity-0 group-hover:opacity-100 transition-opacity duration-300 overflow-hidden">
-              <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">TIDE Dashboard</h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">Real-time monitoring</p>
-            </div>
-          </div>
-        </div>
-
+      <aside className={`hidden md:flex group fixed left-0 top-0 h-full z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-sm border-r border-slate-200/60 dark:border-slate-700/60 flex-col transition-all duration-300 ${activeView === 'map' ? 'w-80' : 'w-16 hover:w-64'}`} aria-label="Primary navigation">
         {/* Navigation */}
-        <nav className="flex-1 p-2">
+        <nav className="flex-1 p-2 pt-20">
           <div className="space-y-2">
             <MenuButton label="Dashboard" icon={<Database className="w-5 h-5 flex-shrink-0" />} active={activeView === 'dashboard'} onClick={() => setActiveView('dashboard')} />
 
@@ -788,6 +808,10 @@ export default function Index() {
 
             <MenuButton label="All Logs" icon={<FileText className="w-5 h-5 flex-shrink-0" />} onClick={() => navigate('/all-logs')} />
 
+            <MenuButton label="Mesh Diagnostics" icon={<Radio className="w-5 h-5 flex-shrink-0" />} onClick={() => navigate('/mesh-network-diagnostics')} />
+
+            <MenuButton label="Mesh Aggregator" icon={<Network className="w-5 h-5 flex-shrink-0" />} onClick={() => navigate('/meshtastic-aggregator')} />
+
             <MenuButton label="System Config" icon={<Cog className="w-5 h-5 flex-shrink-0" />} active={activeView === 'config'} onClick={() => setActiveView('config')} />
           </div>
         </nav>
@@ -795,13 +819,13 @@ export default function Index() {
         {/* Sidebar Footer - Connection Status */}
         <div className="p-2 border-t border-slate-200/60 dark:border-slate-700/60">
           <div className="relative group/status">
-            <div className="flex items-center justify-center group-hover:justify-start space-x-2 p-2">
+            <div className="flex items-center justify-center hover:justify-start space-x-2 p-2">
               <div className={`w-3 h-3 rounded-full flex-shrink-0 ${
                 connectionStatus === 'connected' ? 'bg-green-500' :
                 connectionStatus === 'reconnecting' ? 'bg-yellow-500 animate-pulse' :
                 'bg-red-500'
               }`}></div>
-              <div className="opacity-0 group-hover:opacity-100 transition-opacity duration-300 overflow-hidden">
+              <div className="opacity-0 hover:opacity-100 transition-opacity duration-300 overflow-hidden">
                 <span className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
                   {connectionStatus === 'connected' ? 'Connected' :
                    connectionStatus === 'reconnecting' ? `Connecting… ${Math.min(100, Math.max(0, Math.round(connectProgress)))}%` :
@@ -835,6 +859,12 @@ export default function Index() {
             </button>
             <button onClick={() => navigate('/all-logs')} className="p-3 rounded-md" title="All Logs" aria-label="All Logs">
               <FileText className="w-6 h-6" />
+            </button>
+            <button onClick={() => navigate('/mesh-network-diagnostics')} className="p-3 rounded-md" title="Mesh Diagnostics" aria-label="Mesh Diagnostics">
+              <Radio className="w-6 h-6" />
+            </button>
+            <button onClick={() => navigate('/meshtastic-aggregator')} className="p-3 rounded-md" title="Mesh Aggregator" aria-label="Mesh Aggregator">
+              <Network className="w-6 h-6" />
             </button>
             <button onClick={() => setActiveView('config')} className="p-3 rounded-md" title="Config" aria-label="Config">
               <Cog className="w-6 h-6" />
@@ -875,96 +905,94 @@ export default function Index() {
       </div>
 
       {/* Main Content Area */}
-      <div className={`flex-1 flex flex-col transition-all duration-300 pt-12 md:pt-0 ${activeView === 'map' ? 'md:ml-80 ml-0' : 'md:ml-16 md:group-hover:ml-64 ml-0'}`}>
+      <div className={`flex-1 flex flex-col transition-all duration-300 pt-12 md:pt-20 ${activeView === 'map' ? 'md:ml-80 ml-0' : 'md:ml-16 md:group-hover:ml-64 ml-0'}`}>
         {/* Top Header */}
-        <div className="hidden md:block bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm border-b border-slate-200/60 dark:border-slate-700/60 px-6 py-4">
-          <div className="flex items-center justify-end space-x-4">
-          {/* Auto-refresh indicator and manual refresh (hidden on mobile) */}
-          <div className="hidden md:flex items-center space-x-2">
-            {/* External log server health indicator */}
-            <div className="flex items-center space-x-2 px-2">
-              <div className={`w-2 h-2 rounded-full ${externalHealth.status === 'healthy' ? 'bg-green-500' : externalHealth.status === 'reconnecting' ? 'bg-yellow-500' : externalHealth.status === 'unhealthy' ? 'bg-red-500' : 'bg-gray-400'}`}></div>
-              <div className="text-xs text-slate-600 dark:text-slate-400">
-                {externalHealth.status === 'healthy' ? `Logs: OK${externalHealth.latencyMs ? ` (${externalHealth.latencyMs}ms)` : ''}` : externalHealth.status === 'unhealthy' ? `Logs: Down${externalHealth.message ? ` - ${externalHealth.message}` : ''}` : 'Logs: Unknown'}
+        <div className="hidden md:block fixed top-0 left-0 right-0 z-50 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm border-b border-slate-200/60 dark:border-slate-700/60 px-6 py-4">
+          <div className="flex items-center">
+            {/* Left side - Logo and Title */}
+            <div className="flex items-center space-x-3">
+              <img
+                src="https://cdn.builder.io/api/v1/image/assets%2Fbe3fca700613434a8d4f3b2920dcd7a4%2F2ee936fe9bd1446b988f19a386a853f9?format=webp&width=800"
+                alt="CHS TIDE logo"
+                className="w-8 h-8 rounded-full ring-1 ring-slate-200 dark:ring-slate-700 object-cover flex-shrink-0"
+              />
+              <div>
+                <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">TIDE Dashboard</h1>
+                <p className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">Real-time monitoring</p>
               </div>
             </div>
 
-            <Button
-              onClick={toggleAutoRefresh}
-              variant="ghost"
-              size="sm"
-              className="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-            >
-              Auto-refresh: 5s {isAutoRefreshActive ? '(Active)' : '(Paused)'}
-            </Button>
-          </div>
+            {/* Right side - Controls */}
+            <div className="flex-1"></div>
+            {/* Right side controls container */}
+            <div className="flex items-center gap-2">
+              {/* Compressed View Toggle + IP Check (dashboard only) */}
+              <div className="hidden md:flex items-center space-x-2">
+              {activeView === 'dashboard' && (
+                <>
+                  <Button
+                    onClick={() => setIsCompressedView(!isCompressedView)}
+                    variant={isCompressedView ? "default" : "outline"}
+                    size="sm"
+                    className="flex items-center space-x-2"
+                  >
+                    {isCompressedView ? <Grid2X2 className="w-4 h-4" /> : <Grid3X3 className="w-4 h-4" />}
+                    <span>{isCompressedView ? 'Compact' : 'Detailed'}</span>
+                  </Button>
+                  <Button
+                    onClick={async () => {
+                      try {
+                        setIpChecking(true);
+                        const resp = await authenticatedPost('/api/unit-ping/run');
+                        if (!resp.ok) {
+                          const msg = await resp.text().catch(() => resp.statusText);
+                          toast({ title: 'IP check failed', description: msg });
+                        } else {
+                          const data = await resp.json().catch(() => ({}));
+                          const values = Object.values<any>(data || {});
+                          const online = values.filter((v) => v?.status === 'online').length;
+                          const offline = values.filter((v) => v?.status === 'offline').length;
+                          const unknown = values.filter((v) => v?.status === 'unknown').length;
+                          toast({ title: 'IP check complete', description: `${online} online, ${offline} offline${unknown ? `, ${unknown} unknown` : ''}` });
+                          setPingRefreshSignal((s) => s + 1);
+                        }
+                      } catch (e) {
+                        toast({ title: 'IP check error', description: e instanceof Error ? e.message : String(e) });
+                      } finally {
+                        setIpChecking(false);
+                      }
+                    }}
+                    variant="outline"
+                    size="sm"
+                    disabled={ipChecking}
+                    className="flex items-center space-x-2"
+                    title="Ping all units with saved IPs"
+                  >
+                    <LinkIcon className="w-4 h-4" />
+                    <span>IP Check</span>
+                  </Button>
+                </>
+              )}
+              </div>
 
-          {/* Compressed View Toggle + IP Check (dashboard only) */}
-          <div className="hidden md:flex items-center space-x-2">
-          {activeView === 'dashboard' && (
-            <>
+              {/* Settings (hidden on mobile) */}
+              <div className="hidden md:block">
               <Button
-                onClick={() => setIsCompressedView(!isCompressedView)}
-                variant={isCompressedView ? "default" : "outline"}
-                size="sm"
-                className="flex items-center space-x-2"
-              >
-                {isCompressedView ? <Grid2X2 className="w-4 h-4" /> : <Grid3X3 className="w-4 h-4" />}
-                <span>{isCompressedView ? 'Compact' : 'Detailed'}</span>
-              </Button>
-              <Button
-                onClick={async () => {
-                  try {
-                    setIpChecking(true);
-                    const resp = await authenticatedPost('/api/unit-ping/run');
-                    if (!resp.ok) {
-                      const msg = await resp.text().catch(() => resp.statusText);
-                      toast({ title: 'IP check failed', description: msg });
-                    } else {
-                      const data = await resp.json().catch(() => ({}));
-                      const values = Object.values<any>(data || {});
-                      const online = values.filter((v) => v?.status === 'online').length;
-                      const offline = values.filter((v) => v?.status === 'offline').length;
-                      const unknown = values.filter((v) => v?.status === 'unknown').length;
-                      toast({ title: 'IP check complete', description: `${online} online, ${offline} offline${unknown ? `, ${unknown} unknown` : ''}` });
-                      setPingRefreshSignal((s) => s + 1);
-                    }
-                  } catch (e) {
-                    toast({ title: 'IP check error', description: e instanceof Error ? e.message : String(e) });
-                  } finally {
-                    setIpChecking(false);
-                  }
-                }}
+                onClick={() => navigate('/settings')}
                 variant="outline"
                 size="sm"
-                disabled={ipChecking}
                 className="flex items-center space-x-2"
-                title="Ping all units with saved IPs"
               >
-                <LinkIcon className="w-4 h-4" />
-                <span>IP Check</span>
+                <Settings className="w-4 h-4" />
+                <span>Settings</span>
               </Button>
-            </>
-          )}
-          </div>
+              </div>
 
-          {/* Settings (hidden on mobile) */}
-          <div className="hidden md:block">
-          <Button
-            onClick={() => navigate('/settings')}
-            variant="outline"
-            size="sm"
-            className="flex items-center space-x-2"
-          >
-            <Settings className="w-4 h-4" />
-            <span>Settings</span>
-          </Button>
-          </div>
-
-          {/* User Menu */}
-          <div className="">
-            <UserMenu />
-          </div>
+              {/* User Menu */}
+              <div className="">
+                <UserMenu />
+              </div>
+            </div>
         </div>
         </div>
 

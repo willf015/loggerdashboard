@@ -15,7 +15,7 @@ COPY package*.json ./
 #COPY oauth-server/package*.json ./oauth-server/
 
 # Install all dependencies (including dev)
-RUN npm install
+RUN npm install --legacy-peer-deps
 #    cd oauth-server && \
 #    npm install
 

@@ -16,6 +16,7 @@ import { DashboardConfig, DEFAULT_DASHBOARD_CONFIG, calculateBatteryPercentage }
 import { LogEntry as ImportedLogEntry, SearchQuery } from '@/lib/log-search';
 import { authenticatedGet, handleApiResponse } from '@/lib/api';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { SystemViewContent } from '@/components/views/SystemViewContent';
 
 // GPS Override interface (local to this file for timezone purposes)
 interface UnitGPSOverride {
@@ -850,8 +851,11 @@ export default function UnitDetail() {
             </div>
 
             {/* Tabbed Content */}
-            <Tabs defaultValue={messageTypes.includes('VoltageMessage') ? 'voltage' : messageTypes.includes('GpsMessage') ? 'gps' : messageTypes.includes('RxLiveStatusMessage') ? 'sensors' : messageTypes.includes('MaximetMessage') ? 'weather' : 'logs'} className="space-y-6">
+            <Tabs defaultValue="system" className="space-y-6">
               <TabsList className="flex w-full space-x-2 overflow-x-auto">
+                <TabsTrigger value="system" className="flex items-center space-x-2">
+                  <span>System View</span>
+                </TabsTrigger>
                 {messageTypes.includes('VoltageMessage') && (
                   <TabsTrigger value="voltage" className="flex items-center space-x-2">
                     <TrendingUp className="w-4 h-4" />
@@ -905,6 +909,17 @@ export default function UnitDetail() {
                   )}
                 </TabsTrigger>
               </TabsList>
+
+              {/* System View Tab */}
+              <TabsContent value="system" className="space-y-6">
+                <SystemViewContent
+                  unitType={unitType}
+                  unitId={unitId || ''}
+                  unitColor={unitColor}
+                  kits={[]}
+                  loading={false}
+                />
+              </TabsContent>
 
               {/* Voltage Chart Tab */}
               {messageTypes.includes('VoltageMessage') && (

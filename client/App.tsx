@@ -15,6 +15,10 @@ import MapView from "./pages/MapView";
 import SystemConfig from "./pages/SystemConfig";
 import Settings from "./pages/Settings";
 import AllLogs from "./pages/AllLogs";
+import MeshtasticNetwork from "./pages/MeshtasticNetwork";
+import LoRaMesh from "./pages/LoRaMesh";
+import MeshNetworkDiagnostics from "./pages/MeshNetworkDiagnostics";
+import MeshtasticAggregator from "./pages/MeshtasticAggregator";
 import NotFound from "./pages/NotFound";
 import Login from "./pages/Login";
 
@@ -36,6 +40,10 @@ const App = () => (
                 <Route path="/system-config" element={<SystemConfig />} />
                 <Route path="/settings" element={<Settings />} />
                 <Route path="/all-logs" element={<AllLogs />} />
+                <Route path="/meshtastic-network" element={<MeshtasticNetwork />} />
+                <Route path="/meshtastic-aggregator" element={<MeshtasticAggregator />} />
+                <Route path="/lora-mesh" element={<LoRaMesh />} />
+                <Route path="/mesh-network-diagnostics" element={<MeshNetworkDiagnostics />} />
                 {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
                 <Route path="*" element={<NotFound />} />
               </Routes>
