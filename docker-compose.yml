@@ -125,7 +125,7 @@ services:
     environment:
       - MESHTASTIC_DEVICE=/dev/ttyACM0
       - MESHTASTIC_AGGREGATOR_URL=http://10.10.0.31:8002
-      - MESHTASTIC_SOURCE_ID=local-api
+      - MESHTASTIC_SOURCE_ID=TIDE HH2
       - MESHTASTIC_API_URL=http://meshtastic-api:8000
       - MESHTASTIC_PUSH_INTERVAL=30
     devices:
@@ -148,6 +148,7 @@ services:
       - PORT=8002
       - LOCAL_MESHTASTIC_URL=http://meshtastic-api:8000
       - SYNC_INTERVAL_MS=30000
+      - ENABLE_PULL=false
     depends_on:
       - meshtastic-api
     networks:

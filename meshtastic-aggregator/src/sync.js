@@ -76,6 +76,17 @@ async function pushNodesToAggregator(source, nodes) {
 
 // Main sync function - pulls from all sources and aggregates
 async function syncAllSources(dataStore) {
+  // Check if pull is disabled (useful when operating in push-only mode)
+  const enablePull = process.env.ENABLE_PULL !== 'false';
+
+  if (!enablePull) {
+    console.log('ℹ️ Pull mechanism disabled (ENABLE_PULL=false) - waiting for push data only');
+    return {
+      success: true,
+      message: 'Pull disabled - push-only mode'
+    };
+  }
+
   const activeSources = configuredSources.filter(s => s.enabled && s.sourceUrl);
 
   if (activeSources.length === 0) {
@@ -173,9 +184,19 @@ async function syncAllSources(dataStore) {
 
 // Start periodic sync
 function startPeriodicSync(dataStore, intervalMs = 30000) {
+  const enablePull = process.env.ENABLE_PULL !== 'false';
+  const localUrl = process.env.LOCAL_MESHTASTIC_URL || 'http://localhost:8001';
+
   console.log(`\n${'='.repeat(60)}`);
-  console.log(`🔄 Starting periodic sync (every ${intervalMs}ms)`);
-  console.log(`📋 Configured sources: ${JSON.stringify(configuredSources, null, 2)}`);
+  console.log(`🔄 Starting Data Sync Service`);
+  console.log(`   Sync Mode: ${enablePull ? 'PULL + PUSH' : 'PUSH-ONLY'}`);
+  console.log(`   Sync Interval: ${intervalMs}ms`);
+  if (enablePull) {
+    console.log(`   Pulling from: ${localUrl}`);
+    console.log(`📋 Configured sources: ${JSON.stringify(configuredSources, null, 2)}`);
+  } else {
+    console.log(`   ℹ️ Pull mechanism disabled - waiting for push data only`);
+  }
   console.log(`${'='.repeat(60)}\n`);
 
   // Do initial sync immediately

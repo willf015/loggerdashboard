@@ -27,25 +27,83 @@ nodes_data = {}
 connection_status = "disconnected"
 last_error = None
 nodes_last_heard = {}  # Track lastHeard timestamps locally
+device_name = None  # Will be populated with the device's longName
+
+def get_device_name():
+    """Get the device's longName from the meshtastic interface"""
+    global interface, device_name
+
+    if not interface:
+        return None
+
+    try:
+        # Try multiple approaches to get device name
+
+        # Approach 1: Check myInfo
+        if hasattr(interface, 'myInfo') and interface.myInfo:
+            my_info = interface.myInfo
+            if isinstance(my_info, dict):
+                user_info = my_info.get('user', {})
+                if isinstance(user_info, dict):
+                    long_name = user_info.get('longName')
+                    if long_name:
+                        return long_name
+
+        # Approach 2: Check nodes - the local device should be node 0 or in nodes
+        if hasattr(interface, 'nodes') and interface.nodes:
+            for node_id, node_data in interface.nodes.items():
+                if isinstance(node_data, dict):
+                    # Local node might have num=0 or be marked differently
+                    user_info = node_data.get('user', {})
+                    if isinstance(user_info, dict):
+                        long_name = user_info.get('longName')
+                        # Skip if it's empty or generic
+                        if long_name and long_name.strip() and long_name != 'Unknown':
+                            return long_name
+
+        # Approach 3: Try getMyNodeInfo() if available
+        if hasattr(interface, 'getMyNodeInfo'):
+            try:
+                my_node_info = interface.getMyNodeInfo()
+                if my_node_info and isinstance(my_node_info, dict):
+                    user_info = my_node_info.get('user', {})
+                    if isinstance(user_info, dict):
+                        long_name = user_info.get('longName')
+                        if long_name:
+                            return long_name
+            except:
+                pass
+
+    except Exception as e:
+        print(f"Error getting device name: {e}")
+
+    return None
 
 def init_meshtastic():
     """Initialize Meshtastic connection"""
-    global interface, connection_status
-    
+    global interface, connection_status, device_name
+
     device_port = os.getenv('MESHTASTIC_DEVICE', '/dev/ttyACM0')
-    
+
     try:
         print(f"Connecting to Meshtastic device at {device_port}...")
         interface = meshtastic.serial_interface.SerialInterface(device_port)
         connection_status = "connected"
         print("Successfully connected to Meshtastic device!")
-        
+
+        # Try to get the device name
+        device_name = get_device_name()
+        if device_name:
+            print(f"Device name detected: {device_name}")
+        else:
+            print("⚠️ Could not detect device name")
+
         # Subscribe to events
         pub.subscribe(on_connection, "meshtastic.connection.established")
         pub.subscribe(on_connection_lost, "meshtastic.connection.lost")
         pub.subscribe(on_node_updated, "meshtastic.node.updated")
         pub.subscribe(on_receive, "meshtastic.receive")
-        
+
     except Exception as e:
         connection_status = "error"
         last_error = str(e)
@@ -53,9 +111,15 @@ def init_meshtastic():
 
 def on_connection(interface, topic=pub.AUTO_TOPIC):
     """Called when connected to radio"""
-    global connection_status
+    global connection_status, device_name
     connection_status = "connected"
-    print("Meshtastic connection established!")
+
+    # Try to get device name when connection is established
+    device_name = get_device_name()
+    if device_name:
+        print(f"Meshtastic connection established! Device: {device_name}")
+    else:
+        print("Meshtastic connection established!")
 
 def on_connection_lost(interface, topic=pub.AUTO_TOPIC):
     """Called when connection is lost"""
@@ -103,21 +167,29 @@ def on_receive(packet):
     except Exception as e:
         print(f"Error in on_receive: {e}")
 
+def get_source_id():
+    """Get the source ID - use device name if available, otherwise env var"""
+    global device_name
+    if device_name:
+        return device_name
+    return os.getenv('MESHTASTIC_SOURCE_ID', 'local-api')
+
 def push_message_to_aggregator(packet):
     """Push received message to aggregator service"""
     aggregator_url = os.getenv('MESHTASTIC_AGGREGATOR_URL', 'http://10.10.0.31:8002')
+    source_id = get_source_id()
     try:
         response = requests.post(
             f"{aggregator_url}/api/push/messages",
             json={
-                'sourceId': os.getenv('MESHTASTIC_SOURCE_ID', 'local-api'),
+                'sourceId': source_id,
                 'sourceUrl': os.getenv('MESHTASTIC_API_URL', 'http://localhost:8000'),
                 'messages': [packet]
             },
             timeout=2
         )
         if response.status_code == 200:
-            print(f"✅ Pushed message to aggregator")
+            print(f"✅ Pushed message to aggregator (source: {source_id})")
         else:
             print(f"⚠️ Aggregator returned {response.status_code}")
     except Exception as e:
@@ -125,14 +197,19 @@ def push_message_to_aggregator(packet):
 
 def push_nodes_to_aggregator():
     """Push all nodes to aggregator service"""
-    global interface, nodes_last_heard
+    global interface, nodes_last_heard, device_name
     aggregator_url = os.getenv('MESHTASTIC_AGGREGATOR_URL', 'http://10.10.0.31:8002')
-    source_id = os.getenv('MESHTASTIC_SOURCE_ID', 'local-api')
+    source_id = get_source_id()
     api_url = os.getenv('MESHTASTIC_API_URL', 'http://localhost:8000')
 
     try:
         if not interface or not interface.nodes:
+            print(f"  ⚠️ No interface or nodes available to push")
             return
+
+        # Debug: Show source ID assignment
+        if not device_name:
+            print(f"  ℹ️ Using fallback sourceId: {source_id}")
 
         nodes_list = []
 
@@ -179,35 +256,48 @@ def push_nodes_to_aggregator():
 
                 nodes_list.append(node_obj)
             except Exception as e:
-                print(f"⚠️ Error processing node {node_id} for push: {e}")
+                print(f"  ⚠️ Error processing node {node_id} for push: {e}")
                 continue
 
         if nodes_list:
-            response = requests.post(
-                f"{aggregator_url}/api/push/nodes",
-                json={
-                    'sourceId': source_id,
-                    'sourceUrl': api_url,
-                    'nodes': nodes_list
-                },
-                timeout=3
-            )
-            if response.status_code == 200:
-                print(f"📤 Pushed {len(nodes_list)} nodes to aggregator ({source_id})")
-            else:
-                print(f"⚠️ Aggregator returned {response.status_code} when pushing nodes")
+            try:
+                response = requests.post(
+                    f"{aggregator_url}/api/push/nodes",
+                    json={
+                        'sourceId': source_id,
+                        'sourceUrl': api_url,
+                        'nodes': nodes_list
+                    },
+                    timeout=3
+                )
+                if response.status_code == 200:
+                    result = response.json()
+                    print(f"  ✅ Pushed {len(nodes_list)} nodes to {aggregator_url}/api/push/nodes")
+                    print(f"     Source: {source_id}")
+                else:
+                    print(f"  ❌ Failed to push nodes: HTTP {response.status_code}")
+                    print(f"     Response: {response.text[:200]}")
+            except requests.exceptions.Timeout:
+                print(f"  ❌ Push timeout: aggregator at {aggregator_url} not responding")
+            except requests.exceptions.ConnectionError:
+                print(f"  ❌ Connection error: cannot reach aggregator at {aggregator_url}")
+            except Exception as e:
+                print(f"  ❌ Error during push: {e}")
+        else:
+            print(f"  ℹ️ No nodes to push")
     except Exception as e:
-        print(f"⚠️ Could not push nodes to aggregator: {e}")
+        print(f"⚠️ Critical error in push_nodes_to_aggregator: {e}")
 
 def push_stats_to_aggregator():
     """Push network stats to aggregator service"""
     global interface
     aggregator_url = os.getenv('MESHTASTIC_AGGREGATOR_URL', 'http://10.10.0.31:8002')
-    source_id = os.getenv('MESHTASTIC_SOURCE_ID', 'local-api')
+    source_id = get_source_id()
     api_url = os.getenv('MESHTASTIC_API_URL', 'http://localhost:8000')
 
     try:
         if not interface or not interface.nodes:
+            print(f"  ⚠️ No interface or nodes available to push stats")
             return
 
         # Collect stats
@@ -247,39 +337,75 @@ def push_stats_to_aggregator():
             'timestamp': int(time.time())
         }
 
-        response = requests.post(
-            f"{aggregator_url}/api/push/stats",
-            json={
-                'sourceId': source_id,
-                'sourceUrl': api_url,
-                'stats': stats
-            },
-            timeout=3
-        )
-        if response.status_code == 200:
-            print(f"📊 Pushed network stats to aggregator")
-        else:
-            print(f"⚠️ Aggregator returned {response.status_code} when pushing stats")
+        try:
+            response = requests.post(
+                f"{aggregator_url}/api/push/stats",
+                json={
+                    'sourceId': source_id,
+                    'sourceUrl': api_url,
+                    'stats': stats
+                },
+                timeout=3
+            )
+            if response.status_code == 200:
+                print(f"  ✅ Pushed network stats to {aggregator_url}/api/push/stats")
+                print(f"     Nodes: {total_nodes}, with position: {nodes_with_position}, avg SNR: {stats['averageSnr']}")
+            else:
+                print(f"  ❌ Failed to push stats: HTTP {response.status_code}")
+        except requests.exceptions.Timeout:
+            print(f"  ❌ Push timeout: aggregator at {aggregator_url} not responding")
+        except requests.exceptions.ConnectionError:
+            print(f"  ❌ Connection error: cannot reach aggregator at {aggregator_url}")
+        except Exception as e:
+            print(f"  ❌ Error during stats push: {e}")
     except Exception as e:
-        print(f"⚠️ Could not push stats to aggregator: {e}")
+        print(f"⚠️ Critical error in push_stats_to_aggregator: {e}")
 
 def periodic_push_service():
     """Periodically push data to aggregator"""
+    global device_name
+
     push_interval = int(os.getenv('MESHTASTIC_PUSH_INTERVAL', '30'))
-    print(f"🔄 Periodic push service started (interval: {push_interval}s)")
+    aggregator_url = os.getenv('MESHTASTIC_AGGREGATOR_URL', 'http://10.10.0.31:8002')
+
+    # Wait a bit for device to connect and get its name
+    time.sleep(2)
+    source_id = get_source_id()
+
+    print(f"\n{'=' * 60}")
+    print(f"🔄 Periodic push service started")
+    print(f"   Interval: {push_interval}s")
+    print(f"   Aggregator: {aggregator_url}")
+    print(f"   Source ID: {source_id}")
+    if device_name:
+        print(f"   Device: {device_name}")
+    print(f"{'=' * 60}\n")
 
     while True:
         try:
             time.sleep(push_interval)
             if connection_status == "connected":
+                print(f"\n⏱️ Push cycle triggered at {time.strftime('%Y-%m-%d %H:%M:%S')}")
                 push_nodes_to_aggregator()
                 push_stats_to_aggregator()
+            else:
+                print(f"⚠️ Skipping push - device not connected ({connection_status})")
         except Exception as e:
             print(f"⚠️ Error in periodic push service: {e}")
 
 @app.on_event("startup")
 async def startup_event():
     """Initialize on startup"""
+    print(f"\n{'=' * 60}")
+    print(f"🚀 Meshtastic API Service Starting")
+    print(f"   Push Configuration:")
+    print(f"   - Aggregator URL: {os.getenv('MESHTASTIC_AGGREGATOR_URL', 'http://10.10.0.31:8002')}")
+    print(f"   - Source ID: {os.getenv('MESHTASTIC_SOURCE_ID', 'local-api')} (or device longName)")
+    print(f"   - API URL: {os.getenv('MESHTASTIC_API_URL', 'http://localhost:8000')}")
+    print(f"   - Push Interval: {os.getenv('MESHTASTIC_PUSH_INTERVAL', '30')}s")
+    print(f"   Note: Device longName will be auto-detected and used as source ID")
+    print(f"{'=' * 60}\n")
+
     threading.Thread(target=init_meshtastic, daemon=True).start()
     threading.Thread(target=periodic_push_service, daemon=True).start()
 
@@ -289,7 +415,11 @@ async def root():
     return {
         "service": "Meshtastic Network API",
         "status": connection_status,
-        "version": "1.0.0"
+        "version": "1.0.0",
+        "device_name": device_name,
+        "source_id": get_source_id(),
+        "fallback_source_id": os.getenv('MESHTASTIC_SOURCE_ID', 'local-api'),
+        "aggregator_url": os.getenv('MESHTASTIC_AGGREGATOR_URL', 'http://10.10.0.31:8002')
     }
 
 @app.get("/api/status")
@@ -301,7 +431,10 @@ async def get_status():
                 "status": connection_status,
                 "error": last_error,
                 "connected": False,
-                "nodes_count": 0
+                "nodes_count": 0,
+                "device_name": device_name,
+                "source_id_used": get_source_id(),
+                "fallback_source_id": os.getenv('MESHTASTIC_SOURCE_ID', 'local-api')
             }
 
         is_connected = False
@@ -322,6 +455,9 @@ async def get_status():
             "status": connection_status,
             "connected": is_connected,
             "nodes_count": nodes_count,
+            "device_name": device_name,
+            "source_id_used": get_source_id(),
+            "fallback_source_id": os.getenv('MESHTASTIC_SOURCE_ID', 'local-api'),
             "error": None if connection_status == "connected" else (last_error or "Disconnected")
         }
     except Exception as e:
@@ -330,7 +466,9 @@ async def get_status():
             "status": "error",
             "connected": False,
             "nodes_count": 0,
-            "error": str(e)
+            "error": str(e),
+            "device_name": device_name,
+            "source_id_used": get_source_id()
         }
 
 @app.get("/api/nodes")
