@@ -20,9 +20,37 @@ export function TideConfigForm({ config, onSave, saving, onChange }: TideConfigF
 
   useEffect(() => {
     if (config) {
-      setFormData(config);
+      // Ensure sensors object exists with defaults
+      const normalizedConfig = {
+        ...config,
+        sensors: config.sensors || {
+          gps: false,
+          humidity: false,
+          weather: false,
+          anemometer: false,
+          voltage: false,
+          ping: false,
+          weather_station: 0,
+          rx_live_serial_number: 0,
+          rx_live: false,
+          ais_adsb: false,
+          ais_adsb_scan_duration: 0,
+          battery_voltage_m: 0,
+          battery_voltage_b: 0,
+        }
+      };
+      setFormData(normalizedConfig as TideConfiguration);
     }
   }, [config]);
+
+  // Guard against null/undefined config
+  if (!formData || !formData.sensors) {
+    return (
+      <div className="p-4 bg-slate-100 dark:bg-slate-800 rounded-lg text-center text-slate-600 dark:text-slate-400">
+        <p>Waiting for configuration data to load...</p>
+      </div>
+    );
+  }
 
   const handleInputChange = (path: string, value: any) => {
     setFormData((prev: any) => {

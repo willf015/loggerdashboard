@@ -3,12 +3,15 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { AlertCircle, Package, X, Lightbulb, Droplets, Thermometer } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { KitPinsDialog } from '@/components/unit/KitPinsDialog';
+import { UnitIPConfig } from '@/components/unit/UnitSystemSettings';
 
 interface Kit {
-  id: string;
+  id?: string;
   name: string;
-  status: 'healthy' | 'warning' | 'error';
+  status?: 'healthy' | 'warning' | 'error';
   lastUpdate?: string;
+  [key: string]: any;
 }
 
 interface SystemViewContentProps {
@@ -17,6 +20,8 @@ interface SystemViewContentProps {
   unitColor: string;
   kits?: Kit[];
   loading?: boolean;
+  hasFetchedKits?: boolean;
+  unitIPConfig?: UnitIPConfig | null;
 }
 
 export function SystemViewContent({
@@ -25,24 +30,19 @@ export function SystemViewContent({
   unitColor,
   kits = [],
   loading = false,
+  hasFetchedKits = false,
+  unitIPConfig = null,
 }: SystemViewContentProps) {
   const [selectedKit, setSelectedKit] = useState<Kit | null>(null);
+  const [pinsDialogOpen, setPinsDialogOpen] = useState(false);
   const [ledStatus, setLedStatus] = useState<'on' | 'off'>('off');
   const [sensorData, setSensorData] = useState({
     pressure: 1013.25,
     temperature: 22.5
   });
 
-  const mockKits = useMemo(() => {
-    if (kits.length > 0) return kits;
-    // Mock data for now - will be replaced with API data
-    return [
-      { id: 'kit-1', name: 'Power Kit', status: 'healthy' as const, lastUpdate: 'Just now' },
-      { id: 'kit-2', name: 'Comms Kit', status: 'healthy' as const, lastUpdate: '2min ago' },
-      { id: 'kit-3', name: 'Sensor Kit', status: 'warning' as const, lastUpdate: '5min ago' },
-      { id: 'kit-4', name: 'Data Kit', status: 'healthy' as const, lastUpdate: '1min ago' },
-    ];
-  }, [kits]);
+  // Only use actual fetched kits, no mock fallbacks
+  const displayKits = kits;
 
   const handleKitClick = (kit: Kit) => {
     setSelectedKit(kit);
@@ -59,6 +59,14 @@ export function SystemViewContent({
     });
   };
 
+  const normalizeStatus = (status: any): 'healthy' | 'warning' | 'error' => {
+    if (!status) return 'healthy';
+    const statusStr = String(status).toLowerCase();
+    if (statusStr === 'warning') return 'warning';
+    if (statusStr === 'error') return 'error';
+    return 'healthy';
+  };
+
   const getStatusColor = (status: 'healthy' | 'warning' | 'error') => {
     switch (status) {
       case 'healthy':
@@ -67,10 +75,12 @@ export function SystemViewContent({
         return { bg: 'bg-yellow-50 dark:bg-yellow-950', border: 'border-yellow-200 dark:border-yellow-800', text: 'text-yellow-700 dark:text-yellow-300', badge: 'bg-yellow-100 dark:bg-yellow-900 text-yellow-800 dark:text-yellow-200' };
       case 'error':
         return { bg: 'bg-red-50 dark:bg-red-950', border: 'border-red-200 dark:border-red-800', text: 'text-red-700 dark:text-red-300', badge: 'bg-red-100 dark:bg-red-900 text-red-800 dark:text-red-200' };
+      default:
+        return { bg: 'bg-green-50 dark:bg-green-950', border: 'border-green-200 dark:border-green-800', text: 'text-green-700 dark:text-green-300', badge: 'bg-green-100 dark:bg-green-900 text-green-800 dark:text-green-200' };
     }
   };
 
-  const statusDisplayText = {
+  const statusDisplayText: Record<'healthy' | 'warning' | 'error', string> = {
     healthy: 'Healthy',
     warning: 'Warning',
     error: 'Error'
@@ -96,38 +106,51 @@ export function SystemViewContent({
         <Card>
           <CardHeader>
             <CardTitle>Kit Status</CardTitle>
-            <CardDescription>{mockKits.length} kits installed</CardDescription>
+            <CardDescription>{displayKits.length} kits installed</CardDescription>
           </CardHeader>
           <CardContent>
             {loading ? (
               <div className="text-center py-8">
                 <div className="text-muted-foreground">Loading kit status...</div>
               </div>
-            ) : mockKits.length === 0 ? (
+            ) : !hasFetchedKits ? (
+              <div className="text-center py-8">
+                <div className="text-muted-foreground">Configure REST API connection in unit settings</div>
+              </div>
+            ) : displayKits.length === 0 ? (
               <div className="text-center py-8">
                 <AlertCircle className="w-8 h-8 mx-auto mb-2 text-muted-foreground" />
                 <div className="text-muted-foreground">No kits data available</div>
               </div>
             ) : (
               <div className="space-y-3">
-                {mockKits.map((kit) => {
-                  const statusColor = getStatusColor(kit.status);
+                {displayKits.map((kit, index) => {
+                  const normalizedStatus = normalizeStatus(kit.status);
+                  const statusColor = getStatusColor(normalizedStatus);
+                  const kitKey = kit.id || kit.name || `kit-${index}`;
+
                   return (
                     <button
-                      key={kit.id}
+                      key={kitKey}
                       onClick={() => handleKitClick(kit)}
                       className={`w-full p-3 rounded-lg border ${statusColor.bg} ${statusColor.border} transition-all hover:shadow-md cursor-pointer`}
                     >
                       <div className="flex items-center justify-between">
-                        <div className="flex items-center space-x-3 text-left">
+                        <div className="flex items-center space-x-3 text-left min-w-0">
                           <Package className={`w-5 h-5 ${statusColor.text} flex-shrink-0`} />
-                          <div>
-                            <div className="font-medium text-slate-900 dark:text-slate-100">{kit.name}</div>
-                            <div className={`text-xs ${statusColor.text}`}>{kit.lastUpdate}</div>
+                          <div className="min-w-0 flex-1">
+                            <div className="font-medium text-slate-900 dark:text-slate-100 truncate">
+                              {kit.name}
+                            </div>
+                            {kit.lastUpdate && (
+                              <div className={`text-xs ${statusColor.text} truncate`}>
+                                {kit.lastUpdate}
+                              </div>
+                            )}
                           </div>
                         </div>
                         <span className={`text-xs font-semibold px-2 py-1 rounded-full flex-shrink-0 ${statusColor.badge}`}>
-                          {statusDisplayText[kit.status]}
+                          {statusDisplayText[normalizedStatus]}
                         </span>
                       </div>
                     </button>
@@ -154,6 +177,29 @@ export function SystemViewContent({
 
           {selectedKit && (
             <div className="space-y-6">
+              {/* Pin Control - if REST API is configured */}
+              {unitIPConfig?.ipAddress && (
+                <Card className="border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950">
+                  <CardHeader>
+                    <CardTitle className="text-base flex items-center space-x-2">
+                      <Lightbulb className="w-4 h-4" />
+                      <span>Pin Control</span>
+                    </CardTitle>
+                    <CardDescription>
+                      Control pins on {selectedKit.name}
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <Button
+                      onClick={() => setPinsDialogOpen(true)}
+                      className="w-full"
+                    >
+                      Manage Pins
+                    </Button>
+                  </CardContent>
+                </Card>
+              )}
+
               {/* LED Control */}
               <Card>
                 <CardHeader>
@@ -249,6 +295,18 @@ export function SystemViewContent({
           )}
         </DialogContent>
       </Dialog>
+
+      {/* Kit Pins Control Dialog */}
+      {selectedKit && unitIPConfig?.ipAddress && (
+        <KitPinsDialog
+          open={pinsDialogOpen}
+          onOpenChange={setPinsDialogOpen}
+          kitId={selectedKit.id || selectedKit.name}
+          kitName={selectedKit.name}
+          unitIP={unitIPConfig.ipAddress}
+          unitPort={unitIPConfig.port || 8000}
+        />
+      )}
     </div>
   );
 }

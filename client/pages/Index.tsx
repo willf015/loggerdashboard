@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertCircle, Database, RefreshCw, Settings, Cog, Map as MapIcon, Moon, Sun, X, FileText, Grid3X3, Grid2X2, Link as LinkIcon, Radio, Network, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -9,16 +9,17 @@ import { UserMenu } from '@/components/auth/UserMenu';
 import { authenticatedGet, authenticatedPost } from '@/lib/api';
 import SystemConfigContent from '@/components/views/SystemConfigContent';
 import DashboardContent from '@/components/views/DashboardContent';
-import UserManagementContent from '@/components/views/UserManagementContent';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { DashboardConfig, DEFAULT_DASHBOARD_CONFIG } from '@/types/dashboard-config';
+import { useInfluxDBPolling, InfluxDBDashboardData } from '@/hooks/useInfluxDBPolling';
+import { useMessageCounter } from '@/hooks/useMessageCounter';
 
 
 
 interface LogEntry {
   time: string;
-  server_received_at?: string; // Added by Flask server
+  server_received_at?: string; // InfluxDB server received time
   origin?: {
     id: string;
   };
@@ -31,7 +32,7 @@ interface LogEntry {
 interface UnitStatus {
   id: string;
   lastMessageTime: string; // Original device time
-  lastServerTime: string;  // Flask server received time (more reliable)
+  lastServerTime: string;  // InfluxDB server received time
   messageCount: number;
   lastMessageType: string;
   type: 'drifter' | 'buoy' | 'shore-station';
@@ -39,15 +40,31 @@ interface UnitStatus {
 
 // Helper functions for unit classification
 const getUnitType = (unitId: string): 'drifter' | 'buoy' | 'shore-station' | null => {
+  // Legacy format: numeric prefix
   if (unitId.startsWith('1-')) return 'drifter';
   if (unitId.startsWith('2-')) return 'buoy';
   if (unitId.startsWith('3-')) return 'shore-station';
-  return null; // Non-equipment units (cloud_server, server_star, etc.)
+
+  // New format: infer from unit ID name
+  // If it contains 'drifter', treat as drifter
+  if (unitId.toLowerCase().includes('drifter')) return 'drifter';
+  // If it contains 'shore', 'station', or starts with 3, treat as shore-station
+  if (unitId.toLowerCase().includes('shore') || unitId.toLowerCase().includes('station')) return 'shore-station';
+  // Default to buoy for all other real units (v2 Testbench, tide3-01, etc)
+  return 'buoy';
 };
 
 // Check if a unit should be displayed in the equipment status
+// Accept any unit with an origin ID (unless it's a server/system component)
 const isEquipmentUnit = (unitId: string): boolean => {
-  return getUnitType(unitId) !== null;
+  // Exclude known server/system components
+  const systemComponents = ['cloud_server', 'server_star', 'local_server', 'backend', 'database'];
+  const isSystemComponent = systemComponents.some(comp =>
+    unitId.toLowerCase().includes(comp)
+  );
+
+  // Any non-empty unit ID that's not a system component is an equipment unit
+  return !isSystemComponent && unitId && unitId.length > 0;
 };
 
 // Format time since last message
@@ -101,47 +118,53 @@ const getExternalLogsOverrideBase = (): string | null => {
 };
 
 const directFetchExternalLogs = async (signal?: AbortSignal, limit?: number, sinceISO?: string): Promise<Response | null> => {
-  const bases: string[] = [];
-  const override = getExternalLogsOverrideBase();
-  if (override) bases.push(override);
-  bases.push('http://10.10.0.10:3000');
-  bases.push('http://localhost:3000', 'http://127.0.0.1:3000');
-  const seen = new Set<string>();
-  const unique = bases.filter(b => { if (seen.has(b)) return false; seen.add(b); return true; });
-  let last: Response | null = null;
-  const params: string[] = [];
-  if (typeof limit === 'number' && Number.isFinite(limit)) params.push(`limit=${encodeURIComponent(String(limit))}`);
-  if (sinceISO) params.push(`since=${encodeURIComponent(sinceISO)}`);
-  const q = params.length ? `?${params.join('&')}` : '';
-  for (const b of unique) {
-    try {
-      const ctrl = new AbortController();
-      const to = setTimeout(() => ctrl.abort(), 5000);
-      let resp: Response | null = null;
+  try {
+    const bases: string[] = [];
+    const override = getExternalLogsOverrideBase();
+    if (override) bases.push(override);
+    bases.push('http://10.10.0.10:3000');
+    bases.push('http://localhost:3000', 'http://127.0.0.1:3000');
+    const seen = new Set<string>();
+    const unique = bases.filter(b => { if (seen.has(b)) return false; seen.add(b); return true; });
+    let last: Response | null = null;
+    const params: string[] = [];
+    if (typeof limit === 'number' && Number.isFinite(limit)) params.push(`limit=${encodeURIComponent(String(limit))}`);
+    if (sinceISO) params.push(`since=${encodeURIComponent(sinceISO)}`);
+    const q = params.length ? `?${params.join('&')}` : '';
+    for (const b of unique) {
       try {
-        resp = await fetch(b.replace(/\/$/, '') + '/logs' + q, {
-          headers: { Accept: 'application/json' },
-          signal: signal ?? ctrl.signal,
-          credentials: 'omit',
-          mode: 'cors'
-        });
-        clearTimeout(to);
-        if (resp && resp.ok) return resp;
-        if (resp) last = resp;
-      } catch (fetchErr) {
-        clearTimeout(to);
-        // Only log AbortError if it's not from a timeout we triggered
-        if (!(fetchErr instanceof DOMException && fetchErr.name === 'AbortError')) {
-          console.debug(`Failed to fetch from ${b}:`, fetchErr instanceof Error ? fetchErr.message : String(fetchErr));
+        const ctrl = new AbortController();
+        const to = setTimeout(() => ctrl.abort(), 5000);
+        let resp: Response | null = null;
+        try {
+          resp = await fetch(b.replace(/\/$/, '') + '/logs' + q, {
+            headers: { Accept: 'application/json' },
+            signal: signal ?? ctrl.signal,
+            credentials: 'omit',
+            mode: 'cors'
+          });
+          clearTimeout(to);
+          if (resp && resp.ok) return resp;
+          if (resp) last = resp;
+        } catch (fetchErr) {
+          clearTimeout(to);
+          // Silently ignore network errors
+          if (fetchErr instanceof DOMException && fetchErr.name === 'AbortError') {
+            // Timeout - continue to next base
+          }
+          // For other errors (network failures, etc), silently continue
+        } finally {
+          clearTimeout(to);
         }
-      } finally {
-        clearTimeout(to);
+      } catch (err) {
+        // Silently ignore - continue to next base URL
       }
-    } catch (err) {
-      console.debug(`Error attempting to fetch from ${b}:`, err instanceof Error ? err.message : String(err));
     }
+    return last;
+  } catch (err) {
+    // Return null if something unexpected happens
+    return null;
   }
-  return last;
 };
 
 export default function Index() {
@@ -161,6 +184,90 @@ export default function Index() {
   const [isCompressedView, setIsCompressedView] = useState<boolean>(() => (typeof window !== 'undefined' && window.innerWidth < 768) ? true : false);
   const [mobileGridCols, setMobileGridCols] = useState<number>(() => (typeof window !== 'undefined' && window.innerWidth < 768) ? 2 : 1);
   const { isDarkMode, toggleDarkMode } = useDarkModeContext();
+
+  // Use InfluxDB polling for dashboard data
+  // Track last processed unit IDs to detect actual changes
+  const lastProcessedUnitsRef = useRef<string>('');
+
+  const influxData = useInfluxDBPolling({
+    enabled: true,
+    pollInterval: 60000, // Increased to 60 seconds to reduce polling frequency
+    timeRange: '-24h',
+  });
+
+  // Use message counter for real-time message counts
+  const messageCounter = useMessageCounter(true);
+  const previousCountersRef = useRef<Map<string, any>>(new Map());
+
+  // Build dashboard from WebSocket message counter (primary source of truth for units)
+  useEffect(() => {
+    // Quick check: compare counter sizes first
+    if (messageCounter.counters.size === 0) {
+      console.log('⏳ [Dashboard] No units from WebSocket yet, waiting for messages...');
+      return;
+    }
+
+    // Check if anything actually changed to avoid unnecessary renders
+    const previousCounters = previousCountersRef.current;
+    let hasChanges = messageCounter.counters.size !== previousCounters.size;
+
+    if (!hasChanges) {
+      for (const [unitId, counter] of messageCounter.counters.entries()) {
+        const oldCounter = previousCounters.get(unitId);
+        if (!oldCounter || counter.messageTime !== oldCounter.messageTime || counter.count !== oldCounter.count) {
+          hasChanges = true;
+          break;
+        }
+      }
+    }
+
+    if (!hasChanges) return; // Skip update if nothing changed
+
+    // Create units from message counter (websocket data)
+    const unitMap = new Map<string, UnitStatus>();
+
+    messageCounter.counters.forEach((counter, unitId) => {
+      unitMap.set(unitId, {
+        id: unitId,
+        lastMessageTime: counter.messageTime || new Date().toISOString(),
+        lastServerTime: counter.messageTime || new Date().toISOString(),
+        messageCount: counter.count || 0,
+        lastMessageType: 'WebSocketMessage',
+        type: 'buoy',
+      });
+    });
+
+    // Update state with websocket units
+    setReportedUnits(unitMap);
+    setLastUpdate(new Date());
+    setConnectionStatus('connected');
+    setError(null);
+    previousCountersRef.current = new Map(messageCounter.counters);
+
+    console.log(`✅ [Dashboard] Updated with ${unitMap.size} units from WebSocket`);
+  }, [messageCounter.lastUpdate]);
+
+  // Load InfluxDB logs data (secondary - for detailed message history)
+  useEffect(() => {
+    if (!influxData.data) {
+      return;
+    }
+
+    // Only use InfluxDB for logs/historical data, not for unit discovery
+    setLogs(influxData.data.messages || []);
+
+    console.log('[Dashboard] Loaded InfluxDB logs:', {
+      messageCount: influxData.data.messages?.length || 0,
+    });
+  }, [influxData.data]);
+
+  // Don't show InfluxDB errors since it's not our primary data source
+  useEffect(() => {
+    // InfluxDB errors are non-critical since we use WebSocket as primary source
+    if (influxData.error) {
+      console.log('[Dashboard] InfluxDB not available (non-critical):', influxData.error);
+    }
+  }, [influxData.error]);
 
   // Ensure compact view is enabled automatically on mobile and react to resizes
   useEffect(() => {
@@ -325,7 +432,7 @@ export default function Index() {
       // Choose first successful by lowest elapsed
       const okResults = results.filter(r => r && r.ok && r.response);
       if (okResults.length === 0) {
-        setError('Unable to connect to log server');
+        setError('Unable to connect to log server - please check that the REST API container is running. Start with: docker-compose up restapi');
         setConnectionStatus('error');
         setLogs([]);
         setLastUpdate(new Date());
@@ -394,12 +501,12 @@ export default function Index() {
           .slice(0, 50)
           .sort((a, b) => new Date(b.server_received_at || b.time).getTime() - new Date(a.server_received_at || a.time).getTime())
           .slice(0, 5);
-        console.log("🔍 [LATEST 5 REAL LOGS]", new Date().toLocaleTimeString());
+        console.log("�� [LATEST 5 REAL LOGS]", new Date().toLocaleTimeString());
         latestLogs.forEach((log, i) => {
           console.log(`  ${i+1}. ${log.server_received_at || log.time} | Unit: ${log.origin?.id} | Type: ${log.msg?.type_} | Data:`, log.msg);
         });
       } else {
-        console.log("📭 [NO DATA] Flask server not providing any logs");
+        console.log("�� [NO DATA] No logs available from InfluxDB");
       }
 
       setLogs(finalLogs);
@@ -445,6 +552,20 @@ export default function Index() {
         }
       });
 
+      // Add test unit if enabled in settings
+      const testUnitEnabled = localStorage.getItem('testUnitEnabled') === 'true';
+      if (testUnitEnabled && !unitMap.has('2-test')) {
+        const now = new Date().toISOString();
+        unitMap.set('2-test', {
+          id: '2-test',
+          lastMessageTime: now,
+          lastServerTime: now,
+          messageCount: 0,
+          lastMessageType: 'TestUnit',
+          type: 'buoy'
+        });
+      }
+
       // Track what units are new or updated
       const previousUnits = reportedUnits;
       const newUnits: string[] = [];
@@ -477,11 +598,8 @@ export default function Index() {
         console.log("✅ [STATE UPDATE]", new Date().toLocaleTimeString(), "- Updated dashboard with", unitMap.size, "units");
         console.log("⏱️ [TIMING] Complete fetch cycle took", Math.round(performance.now() - fetchStartTime), "ms");
 
-        // Show status based on actual data availability
-        if (finalLogs.length === 0) {
-          setError("No real data available - Flask server required. Start with: python3 flask_server.py");
-        } else {
-          // Clear any existing errors on successful real connection
+        // Clear errors on successful data load
+        if (unitMap.size > 0) {
           setError(null);
         }
 
@@ -546,25 +664,11 @@ export default function Index() {
           }
           return;
         } else if (err.message.includes('Failed to fetch') || err.message.includes('NetworkError') || err.message.includes('TypeError')) {
-          // In development, these are almost always hot-reload related
-          if (isDevelopment) {
-            console.log('🔄 Development fetch error (likely hot-reload), suppressing user notification');
-            if (mountedRef.current) {
-              setConnectionStatus('connected'); // Reset to connected since API is actually working
-            }
-            return; // Don't show error in development
-          } else {
-            errorMessage = "Connection failed: Unable to reach the log server.";
-          }
+          // Network errors could be hot-reload or actual API down
+          // Show error to user so they know to check if API container is running
+          errorMessage = "Connection failed: Unable to reach the log server. Please check that the REST API container is running.";
         } else {
-          // In development, suppress most other errors as they're likely HMR-related
-          if (isDevelopment && (err.message.includes('fetch') || err.message.includes('abort'))) {
-            console.log('🔄 Development error (likely hot-reload), suppressing:', err.message);
-            if (mountedRef.current) {
-              setConnectionStatus('connected');
-            }
-            return;
-          }
+          // Other errors should be reported to the user
           errorMessage = err.message;
         }
       }
@@ -633,11 +737,11 @@ export default function Index() {
     }
   }, []);
 
-  // Poll external health every 10 seconds
+  // Poll external health every 10 seconds (disabled - using InfluxDB for data)
   useEffect(() => {
-    checkExternalHealth();
-    const id = setInterval(checkExternalHealth, 10000);
-    return () => clearInterval(id);
+    // checkExternalHealth();
+    // const id = setInterval(checkExternalHealth, 10000);
+    // return () => clearInterval(id);
   }, [checkExternalHealth]);
 
   // Auto-refresh functionality
@@ -661,18 +765,17 @@ export default function Index() {
     fetchLogs();
   };
 
-  // Initial load with small delay to avoid race conditions
+  // Initial load - fetch logs on component mount
   useEffect(() => {
     const timer = setTimeout(() => {
       if (mountedRef.current) {
         fetchLogs();
       }
-    }, 100); // Small delay to ensure component is fully mounted
-
+    }, 100);
     return () => clearTimeout(timer);
-  }, []); // Empty dependency - fetchLogs is stable with useCallback
+  }, [fetchLogs]);
 
-  // Drive a visual progress bar while connecting to Flask
+  // Drive a visual progress bar while connecting to InfluxDB
   useEffect(() => {
     if (connectionStatus === 'reconnecting') {
       setShowConnectProgress(true);
@@ -708,38 +811,24 @@ export default function Index() {
     };
   }, [connectionStatus]);
 
-  // Auto-refresh setup with global interval management
+  // Auto-refresh disabled - now using InfluxDB polling exclusively (every 30 seconds)
+  // The InfluxDBPolling hook handles all real-time data updates
   useEffect(() => {
-    if (isAutoRefreshActive) {
-      // Clear any existing global interval first
-      if (globalFetchManager.intervalId) {
-        clearInterval(globalFetchManager.intervalId);
-        globalFetchManager.intervalId = null;
-      }
-
-      // Use reasonable polling intervals that don't confuse buoy reporting expectations
-      const isDevelopment = import.meta.env.DEV;
-      const interval = isDevelopment ? 60000 : 120000; // 1 minute in dev, 2 minutes in prod
-
-      console.log(`⏰ [AUTO-REFRESH SETUP] ${interval / 1000}s intervals (${isDevelopment ? 'dev' : 'prod'} mode)`);
-      globalFetchManager.intervalId = setInterval(() => {
-        fetchLogs();
-      }, interval);
-    } else {
-      if (globalFetchManager.intervalId) {
-        // Auto-refresh stopped
-        clearInterval(globalFetchManager.intervalId);
-        globalFetchManager.intervalId = null;
-      }
+    // Cleanup any existing intervals from old implementation
+    if (globalFetchManager.intervalId) {
+      clearInterval(globalFetchManager.intervalId);
+      globalFetchManager.intervalId = null;
     }
-
     return () => {
       if (globalFetchManager.intervalId) {
         clearInterval(globalFetchManager.intervalId);
         globalFetchManager.intervalId = null;
       }
     };
-  }, [isAutoRefreshActive]); // Only depend on auto-refresh state - fetchLogs is stable
+  }, []);
+
+  // DISABLED - Now using InfluxDB polling for data
+  // Old auto-refresh useEffect removed (was lines 770-801)
 
   // Component cleanup
   useEffect(() => {
@@ -802,9 +891,6 @@ export default function Index() {
             <MenuButton label="Dashboard" icon={<Database className="w-5 h-5 flex-shrink-0" />} active={activeView === 'dashboard'} onClick={() => setActiveView('dashboard')} />
 
             <MenuButton label="Map View" icon={<MapIcon className="w-5 h-5 flex-shrink-0" />} onClick={() => navigate('/map-view')} />
-            {isAdmin && (
-              <MenuButton label="User Management" icon={<Grid3X3 className="w-5 h-5 flex-shrink-0" />} active={activeView === 'users'} onClick={() => setActiveView('users')} />
-            )}
 
             <MenuButton label="All Logs" icon={<FileText className="w-5 h-5 flex-shrink-0" />} onClick={() => navigate('/all-logs')} />
 
@@ -814,7 +900,9 @@ export default function Index() {
 
             <MenuButton label="System Config" icon={<Cog className="w-5 h-5 flex-shrink-0" />} active={activeView === 'config'} onClick={() => setActiveView('config')} />
 
-            <MenuButton label="Auth Database" icon={<Lock className="w-5 h-5 flex-shrink-0" />} onClick={() => navigate('/auth-database')} />
+            {isAdmin && (
+              <MenuButton label="Page Permissions" icon={<Lock className="w-5 h-5 flex-shrink-0" />} onClick={() => navigate('/page-permissions')} />
+            )}
           </div>
         </nav>
 
@@ -1016,11 +1104,6 @@ export default function Index() {
           )}
 
           {/* Map View is now a separate route. Use the sidebar navigation to go to the dedicated Map View page. */}
-
-          {/* User Management View */}
-          {activeView === 'users' && (
-            <UserManagementContent />
-          )}
 
           {/* System Config View */}
           {activeView === 'config' && (

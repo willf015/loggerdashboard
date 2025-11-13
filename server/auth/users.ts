@@ -7,6 +7,8 @@ interface User {
   username: string;
   passwordHash: string;
   email?: string;
+  organization?: string;
+  justification?: string;
   createdAt: string;
   // Optional list of unit IDs this user is allowed to see
   allowedUnits?: string[];
@@ -52,7 +54,7 @@ function saveUsers(store: UserStore): void {
   }
 }
 
-export async function createUser(username: string, password: string, email?: string, allowedUnits?: string[]): Promise<User | null> {
+export async function createUser(username: string, password: string, email?: string, organization?: string, justification?: string, allowedUnits?: string[]): Promise<User | null> {
   const store = loadUsers();
 
   // Check if user already exists
@@ -68,6 +70,8 @@ export async function createUser(username: string, password: string, email?: str
     username,
     passwordHash,
     email,
+    organization,
+    justification,
     createdAt: new Date().toISOString(),
     allowedUnits: allowedUnits || []
   };

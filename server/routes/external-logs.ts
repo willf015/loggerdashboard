@@ -146,9 +146,9 @@ export const getExternalLogs: RequestHandler = async (req, res) => {
     if (error instanceof Error) {
       errorMessage = error.message;
       if (error.name === 'AbortError') {
-        errorMessage = "Request timeout - Flask server took too long to respond";
+        errorMessage = "Request timeout - external server took too long to respond";
       } else if (error.message.includes('fetch failed')) {
-        errorMessage = "Connection failed - Flask server may not be running or accessible";
+        errorMessage = "Connection failed - external server may not be running or accessible";
       }
     }
 
@@ -156,8 +156,8 @@ export const getExternalLogs: RequestHandler = async (req, res) => {
     console.error(`Attempted URL: ${externalServerUrl}`);
     console.log(`📭 [${Date.now() - startTime}ms] External server unavailable - returning empty data`);
 
-    // Return empty array when Flask server is unavailable - no fake data
-    console.log(`✅ [${Date.now() - startTime}ms] Sending empty response - Flask server required for real data`);
+    // Return empty array when external server is unavailable - no fake data
+    console.log(`✅ [${Date.now() - startTime}ms] Sending empty response - external server unavailable`);
     res.json([]);
   }
 };
@@ -189,15 +189,15 @@ export const checkExternalServerHealth: RequestHandler = async (req, res) => {
     }
 
     const data = await response.json();
-    console.log("Flask server health check successful:", data);
+    console.log("External server health check successful:", data);
     res.json({
       status: "healthy",
-      flask_server: data,
+      external_server: data,
       timestamp: new Date().toISOString()
     });
 
   } catch (error) {
-    console.error(`Flask server health check failed: ${error instanceof Error ? error.message : "Unknown error"}`);
+    console.error(`External server health check failed: ${error instanceof Error ? error.message : "Unknown error"}`);
     res.status(502).json({
       status: "unhealthy",
       error: error instanceof Error ? error.message : "Unknown error",

@@ -79,11 +79,72 @@ def get_device_name():
 
     return None
 
+def find_meshtastic_device():
+    """Auto-detect available Meshtastic device"""
+    import glob
+
+    # Check common USB serial device paths
+    possible_paths = [
+        '/dev/ttyACM0',
+        '/dev/ttyACM1',
+        '/dev/ttyACM2',
+        '/dev/ttyUSB0',
+        '/dev/ttyUSB1',
+        '/dev/ttyUSB2',
+    ]
+
+    # Also check for any ACM or USB devices
+    possible_paths.extend(glob.glob('/dev/ttyACM*'))
+    possible_paths.extend(glob.glob('/dev/ttyUSB*'))
+
+    # Remove duplicates and filter to existing devices
+    possible_paths = list(set(possible_paths))
+    available_paths = [p for p in possible_paths if os.path.exists(p)]
+
+    if available_paths:
+        print(f"Found available serial devices: {available_paths}")
+        # Return the first available device (or first in preference order)
+        for preferred in ['/dev/ttyACM0', '/dev/ttyACM1', '/dev/ttyUSB0', '/dev/ttyUSB1']:
+            if preferred in available_paths:
+                print(f"Using preferred device: {preferred}")
+                return preferred
+        # If no preferred device, use the first available
+        print(f"Using first available device: {available_paths[0]}")
+        return available_paths[0]
+
+    print("No serial devices found")
+    return None
+
 def init_meshtastic():
     """Initialize Meshtastic connection"""
-    global interface, connection_status, device_name
+    global interface, connection_status, device_name, last_error
 
-    device_port = os.getenv('MESHTASTIC_DEVICE', '/dev/ttyACM0')
+    # Try to connect to device - auto-detect if needed
+    device_port = os.getenv('MESHTASTIC_DEVICE')
+
+    # If no device specified, try auto-detection
+    if not device_port:
+        print("No MESHTASTIC_DEVICE specified, attempting auto-detection...")
+        device_port = find_meshtastic_device()
+
+        if not device_port:
+            connection_status = "error"
+            last_error = "No Meshtastic device found"
+            print(f"Error: {last_error}")
+            return
+
+    # If device specified but doesn't exist, try alternatives
+    if not os.path.exists(device_port):
+        print(f"Device {device_port} not found, attempting to find alternatives...")
+        alternative_port = find_meshtastic_device()
+        if alternative_port and alternative_port != device_port:
+            print(f"Using alternative device: {alternative_port}")
+            device_port = alternative_port
+        else:
+            connection_status = "error"
+            last_error = f"Device {device_port} not found and no alternatives available"
+            print(f"Error: {last_error}")
+            return
 
     try:
         print(f"Connecting to Meshtastic device at {device_port}...")

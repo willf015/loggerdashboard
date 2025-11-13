@@ -144,25 +144,50 @@ export default function AllLogs() {
       }, 15000);
 
       try {
-        const response = await authenticatedGet('/api/external-logs', { signal: controller.signal, cache: 'no-cache', headers: { 'X-Silent': '1' } });
+        const response = await fetch('/api/influxdb/dashboard?timeRange=-24h', {
+          signal: controller.signal,
+          cache: 'no-cache'
+        });
 
         clearTimeout(timeoutId);
 
         if (!response.ok) {
-          // Handle network-like failures surfaced by authenticatedFetch
-          if (response.status === 0 || response.headers.get('X-Network-Error') === 'true') {
-            throw new Error('Network error: unable to reach the external log server (status 0)');
-          }
-
           throw new Error(`HTTP error! status: ${response.status} ${response.statusText}`);
         }
 
         const data = await response.json();
 
-        // Sort logs by server_received_at (newest first) with fallback to time
-        const sortedLogs = data.sort((a: LogEntry, b: LogEntry) => {
-          const timeA = new Date(a.server_received_at || a.time).getTime();
-          const timeB = new Date(b.server_received_at || b.time).getTime();
+        // Convert InfluxDB format to LogEntry format
+        const convertedLogs: LogEntry[] = [];
+
+        // Add all messages from the messages array
+        if (data.messages && Array.isArray(data.messages)) {
+          data.messages.forEach((msg: any) => {
+            const logEntry: LogEntry = {
+              time: msg.time || new Date().toISOString(),
+              server_received_at: msg.time,
+              origin: {
+                id: msg.buoy_id || 'unknown',
+                role: msg.role || undefined,
+              },
+              msg: {
+                type_: msg.type_ || 'Unknown',
+                latitude: msg.lat,
+                longitude: msg.lon,
+                battery: msg.voltage,
+                pressure: msg.pressure,
+                temperature: msg.temp,
+                current: msg.current,
+              },
+            };
+            convertedLogs.push(logEntry);
+          });
+        }
+
+        // Sort logs by time (newest first)
+        const sortedLogs = convertedLogs.sort((a: LogEntry, b: LogEntry) => {
+          const timeA = new Date(a.time).getTime();
+          const timeB = new Date(b.time).getTime();
           return timeB - timeA;
         });
 
@@ -186,7 +211,7 @@ export default function AllLogs() {
 
         // Provide clearer user-facing errors for common issues
         if (msg.includes('Network error') || msg.includes('Failed to fetch') || msg.includes('status 0')) {
-          setError('Connection failed: cannot reach the external log server. Check that Flask is running and EXTERNAL_LOG_SERVER_URL is correct.');
+          setError('Connection failed: cannot reach InfluxDB.');
         } else if (msg.includes('401') || msg.toLowerCase().includes('unauthorized')) {
           setError('Authentication error: please log in again.');
         } else {

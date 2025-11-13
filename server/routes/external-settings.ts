@@ -72,7 +72,7 @@ export const patchUnitExternalSettings: RequestHandler = async (req, res) => {
       const baseResp = await fetch(getSettingsBaseUrl(), { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(4000) });
       if (baseResp.status === 404) {
         const t = await baseResp.text().catch(() => '');
-        console.warn(`[external-settings] /settings base returned 404. Check Flask server. Body:`, t);
+        console.warn(`[external-settings] /settings base returned 404. Body:`, t);
       }
     } catch (e) {
       console.warn(`[external-settings] Preflight to /settings failed:`, e instanceof Error ? e.message : String(e));
@@ -232,7 +232,7 @@ export const checkExternalSettingsHealth: RequestHandler = async (_req, res) => 
       health,
       base_status: baseResp instanceof Response ? baseResp.status : 'network-error',
       health_status: healthResp instanceof Response ? healthResp.status : 'network-error',
-      note: 'base_status 404 can be normal if settings not yet created; health_status 200 indicates Flask reachable.'
+      note: 'base_status 404 can be normal if settings not yet created; health_status 200 indicates server reachable.'
     });
   } catch (err) {
     res.status(502).json({ error: 'Health check failed', details: err instanceof Error ? err.message : String(err), base, health });

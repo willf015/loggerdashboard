@@ -64,7 +64,9 @@ export default function SystemConfigContent() {
     setIsConnected(success);
     if (success) {
       // Refresh configs when connection is successful
-      refetch();
+      refetch().catch(err => {
+        console.error('Failed to refetch configs after connection:', err);
+      });
     }
   };
 

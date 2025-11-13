@@ -14,6 +14,8 @@ export interface AuthRequest extends Request {
     email?: string;
     // Optional list of allowed units for the authenticated user
     allowedUnits?: string[];
+    // User roles for authorization checks
+    roles?: string[];
   };
 }
 
@@ -43,7 +45,7 @@ export async function authMiddleware(req: AuthRequest, res: Response, next: Next
     return;
   }
 
-  // Try JWT token first
+  // Try JWT token
   const decoded = verifyToken(token);
   if (decoded) {
     // Get user from storage
@@ -53,12 +55,16 @@ export async function authMiddleware(req: AuthRequest, res: Response, next: Next
       return;
     }
 
+    // Determine roles based on username
+    const roles = user.username === 'admin' ? ['admin'] : ['user'];
+
     // Add user to request
     req.user = {
       id: user.id,
       username: user.username,
       email: user.email,
-      allowedUnits: (user as any).allowedUnits || []
+      allowedUnits: (user as any).allowedUnits || [],
+      roles: roles
     };
 
     next();

@@ -250,7 +250,13 @@ export function UnitConnectionForm({ onConnectionTest }: UnitConnectionFormProps
 
         <div className="flex items-center space-x-2">
           <Button
-            onClick={saveSettings}
+            onClick={async () => {
+              try {
+                await saveSettings();
+              } catch (err) {
+                console.error('Failed to save settings:', err);
+              }
+            }}
             disabled={saving || !unitIP || !unitPort}
             size="sm"
           >

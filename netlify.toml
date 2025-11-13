@@ -5,7 +5,6 @@
   # Main application build
   command = "npm run build"
   publish = "dist/spa"
-  functions = "netlify/functions"
 
 [build.environment]
   # Node.js version

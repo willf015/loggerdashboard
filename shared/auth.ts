@@ -4,6 +4,10 @@ export interface User {
   email?: string;
   // Optional list of allowed unit IDs (permissions)
   allowedUnits?: string[];
+  // Role for the user (admin, user, operator, etc.)
+  role?: string;
+  // List of roles if user has multiple
+  roles?: string[];
 }
 
 export interface LoginRequest {

@@ -124,13 +124,16 @@
 /* Message alert animations */
 @keyframes messageGlow {
   0% {
-    box-shadow: 0 0 5px rgba(59, 130, 246, 0.5);
+    box-shadow: 0 0 0px rgba(59, 130, 246, 0),
+                0 0 10px rgba(59, 130, 246, 0.4);
   }
   50% {
-    box-shadow: 0 0 20px rgba(59, 130, 246, 0.8), 0 0 30px rgba(59, 130, 246, 0.6);
+    box-shadow: 0 0 20px rgba(59, 130, 246, 0.8),
+                0 0 40px rgba(59, 130, 246, 0.6);
   }
   100% {
-    box-shadow: 0 0 5px rgba(59, 130, 246, 0.5);
+    box-shadow: 0 0 0px rgba(59, 130, 246, 0),
+                0 0 10px rgba(59, 130, 246, 0);
   }
 }
 
@@ -166,7 +169,9 @@
 
 /* Animation classes for unit cards */
 .message-alert {
-  animation: messageGlow 2s ease-in-out infinite, rippleEffect 3s ease-in-out;
+  animation: messageGlow 3s ease-in-out, rippleEffect 3s ease-in-out;
+  animation-iteration-count: 1;
+  animation-fill-mode: both;
 }
 
 .message-alert-ring {
@@ -177,7 +182,8 @@
   bottom: -4px;
   border: 2px solid rgba(59, 130, 246, 0.6);
   border-radius: inherit;
-  animation: fadeInOut 3s ease-in-out;
+  animation: fadeInOut 3s ease-in-out 1;
+  animation-fill-mode: both;
   pointer-events: none;
   z-index: 10;
 }

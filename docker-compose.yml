@@ -75,6 +75,29 @@ services:
       retries: 3
       start_period: 5s
 
+  # Dashboard Socket Service - Real-time unit message counting from MQTT
+  dashboard-socket:
+    build: ./dashboard-socket
+    container_name: dashboard-socket
+    ports:
+      - "3002:3002"
+    environment:
+      - MQTT_URL=${MQTT_URL:-mqtt://meshtastic:meshtastic@10.10.0.10:1883}
+      - MQTT_TOPIC=${MQTT_TOPIC:-#}
+      - DASHBOARD_URL=http://tide-dashboard:8080
+      - PORT=3002
+    depends_on:
+      - tide-dashboard
+    networks:
+      - tide-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3002/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
   # Authentication Database - PostgreSQL with RBAC, MFA, and audit logging
   auth-db:
     build:
@@ -123,13 +146,12 @@ services:
     networks:
       - tide-network
     environment:
-      - MESHTASTIC_DEVICE=/dev/ttyACM0
+      # Leave MESHTASTIC_DEVICE unset to auto-detect
       - MESHTASTIC_AGGREGATOR_URL=http://10.10.0.31:8002
       - MESHTASTIC_SOURCE_ID=TIDE HH2
       - MESHTASTIC_API_URL=http://meshtastic-api:8000
       - MESHTASTIC_PUSH_INTERVAL=30
-    devices:
-      - /dev/ttyACM0:/dev/ttyACM0
+    privileged: true
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/"]
@@ -161,6 +183,55 @@ services:
       retries: 3
       start_period: 10s
 
+#  # Keycloak Identity Provider Database (removed - using simple auth instead)
+#  keycloak-db:
+#    image: postgres:15-alpine
+#    container_name: keycloak-db
+#    environment:
+#      - POSTGRES_DB=keycloak
+#      - POSTGRES_USER=keycloak
+#      - POSTGRES_PASSWORD=keycloak_secure_password_change_in_prod
+#    volumes:
+#      - keycloak-db-data:/var/lib/postgresql/data
+#    networks:
+#      - tide-network
+#    restart: unless-stopped
+#    healthcheck:
+#      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+#      interval: 30s
+#      timeout: 10s
+#      retries: 3
+
+#  # Keycloak Identity Provider (removed - using simple auth instead)
+#  keycloak:
+#    image: keycloak/keycloak:24.0
+#    container_name: keycloak
+#    command: start-dev
+#    ports:
+#      - "6060:8080"
+#    environment:
+#      - KEYCLOAK_ADMIN=admin
+#      - KEYCLOAK_ADMIN_PASSWORD=admin_initial_password_change_asap
+#      - KC_DB=postgres
+#      - KC_DB_URL=jdbc:postgresql://keycloak-db:5432/keycloak
+#      - KC_DB_USERNAME=keycloak
+#      - KC_DB_PASSWORD=keycloak_secure_password_change_in_prod
+#      - KC_HTTP_PORT=8080
+#      - KC_PROXY=edge
+#      - KC_LOG_LEVEL=INFO
+#      - KC_HEALTH_ENABLED=true
+#    depends_on:
+#      - keycloak-db
+#    networks:
+#      - tide-network
+#    restart: unless-stopped
+#    healthcheck:
+#      test: ["CMD", "curl", "-f", "http://localhost:8080/health/ready"]
+#      interval: 15s
+#      timeout: 5s
+#      retries: 20
+#      start_period: 120s
+
 #  # PostgreSQL Database (for production-like testing)
 #  postgres:
 #    image: postgres:15-alpine
@@ -186,6 +257,8 @@ services:
 volumes:
   auth-db-data:
     driver: local
+#  keycloak-db-data:
+#    driver: local
 
 networks:
   tide-network:

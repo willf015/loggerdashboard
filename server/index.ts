@@ -15,12 +15,51 @@ import { getUnitPingStatus, runUnitPingNow } from './routes/pinger';
 import { startPinger } from './services/pinger';
 // Admin routes
 import { submitAccountRequest, listAccountRequests, updateAccountRequestStatus, createUserAdmin, getUsersAdmin, updateUserAllowedUnits } from './routes/admin';
+import { getPermissions, getAvailableFeatures, updatePermissions, resetPermissions } from './routes/admin-permissions';
+// User page permissions routes
+import {
+  getAvailablePages,
+  getUserPages,
+  getAllUsersPagePermissions,
+  grantPageAccess,
+  revokePageAccess,
+  grantMultiplePages,
+  checkPageAccess
+} from './routes/user-page-permissions';
+// Role page permissions routes
+import {
+  getAvailableRoles,
+  getAvailablePages as getRolePageAvailablePages,
+  getRolePagePermissions,
+  grantPageToRole,
+  revokePageFromRole,
+  updateRolePagePermissions
+} from './routes/role-page-permissions';
 // Meshtastic routes
 import { checkMeshtasticHealth, getMeshtasticStatus, getMeshtasticNodes, getMeshtasticNode, getMeshtasticNetworkStats, sendMeshtasticMessage, getMeshtasticChannels } from './routes/meshtastic';
 // Meshtastic Aggregator routes
 import { getAggregatorSources, getAggregatorNodes, getAggregatorNode, getAggregatorMessages, getAggregatorStats, getSourceNodes, getSourceMessages, checkAggregatorHealth, pingAggregator } from './routes/aggregator';
-// Auth Database routes
-import authDatabaseRoutes from './routes/auth-database';
+// Unit kits proxy route
+import { getUnitKits } from './routes/unit-kits';
+// Unit REST API proxy routes
+import { getUnitSettings, getUnitRateLimits, getUnitRestApiConfig, getKitPins, setKitPin } from './routes/unit-rest-api';
+// InfluxDB query routes
+import {
+  getDashboardData,
+  getUnitLatestMessages,
+  getUnitGPS,
+  getUnitSensors,
+  getUnitsHealth,
+  listAllUnits,
+  testInfluxDBConnection,
+} from './routes/influxdb-query';
+// Message Counter routes
+import {
+  receiveCounterUpdate,
+  getCounters,
+  resetCounter,
+  resetAllCounters,
+} from './routes/message-counter';
 
 export function createServer() {
   // Fix OAuth scope issue by removing problematic scope
@@ -73,10 +112,33 @@ export function createServer() {
   app.get('/api/admin/users', authMiddleware, getUsersAdmin);
   app.put('/api/admin/users/:id/allowed-units', authMiddleware, updateUserAllowedUnits);
 
-  // External logs proxy (protected)
-  app.get("/api/external-logs", authMiddleware, getExternalLogs);
+  // Admin role permissions management (protected - admin only)
+  app.get('/api/admin/permissions', authMiddleware, getPermissions);
+  app.get('/api/admin/features', authMiddleware, getAvailableFeatures);
+  app.put('/api/admin/permissions', authMiddleware, updatePermissions);
+  app.post('/api/admin/permissions/reset', authMiddleware, resetPermissions);
+
+  // User page permissions management (protected - admin can manage, users can view own)
+  app.get('/api/user-page-permissions/pages', authMiddleware, getAvailablePages);
+  app.get('/api/user-page-permissions/user/:userId', authMiddleware, getUserPages);
+  app.get('/api/user-page-permissions/all', authMiddleware, getAllUsersPagePermissions);
+  app.post('/api/user-page-permissions/grant', authMiddleware, grantPageAccess);
+  app.post('/api/user-page-permissions/revoke', authMiddleware, revokePageAccess);
+  app.post('/api/user-page-permissions/grant-multiple', authMiddleware, grantMultiplePages);
+  app.get('/api/user-page-permissions/check/:pageId', authMiddleware, checkPageAccess);
+
+  // Role page permissions management (protected - admin only)
+  app.get('/api/role-page-permissions/roles', authMiddleware, getAvailableRoles);
+  app.get('/api/role-page-permissions/pages', authMiddleware, getRolePageAvailablePages);
+  app.get('/api/role-page-permissions', authMiddleware, getRolePagePermissions);
+  app.post('/api/role-page-permissions/grant', authMiddleware, grantPageToRole);
+  app.post('/api/role-page-permissions/revoke', authMiddleware, revokePageFromRole);
+  app.put('/api/role-page-permissions', authMiddleware, updateRolePagePermissions);
+
+  // External logs proxy (public - for dashboard display)
+  app.get("/api/external-logs", getExternalLogs);
   app.post("/api/external-logs/clear", authMiddleware, clearExternalLogs);
-  app.get("/api/external-logs/health", authMiddleware, checkExternalServerHealth);
+  app.get("/api/external-logs/health", checkExternalServerHealth);
 
   // System configuration proxy routes (protected)
   app.get("/api/system-config/:endpoint", authMiddleware, getSystemConfig);
@@ -94,7 +156,7 @@ export function createServer() {
   // External settings proxy (protected)
   app.get("/api/external-settings", authMiddleware, getAllExternalSettings);
   app.get("/api/external-settings/download", authMiddleware, downloadExternalSettings);
-  // Public health endpoint for debugging connectivity to Flask settings
+  // Public health endpoint for external settings
   app.get("/api/external-settings/health", checkExternalSettingsHealth);
   app.get("/api/external-settings/:unitId", authMiddleware, getUnitExternalSettings);
   app.patch("/api/external-settings/:unitId", authMiddleware, patchUnitExternalSettings);
@@ -124,8 +186,30 @@ export function createServer() {
   app.get('/api/aggregator/source/:sourceId/nodes', getSourceNodes);
   app.get('/api/aggregator/source/:sourceId/messages', getSourceMessages);
 
-  // Auth Database routes (protected)
-  app.use('/api/auth-database', authDatabaseRoutes);
+  // Unit kits proxy endpoint (protected)
+  app.get('/api/unit-kits', authMiddleware, getUnitKits);
+
+  // Unit REST API proxy endpoints (protected)
+  app.get('/api/unit-settings', authMiddleware, getUnitSettings);
+  app.get('/api/unit-rate-limits', authMiddleware, getUnitRateLimits);
+  app.get('/api/unit-rest-api-config', authMiddleware, getUnitRestApiConfig);
+  app.get('/api/unit-kit-pins', authMiddleware, getKitPins);
+  app.post('/api/unit-kit-pins', authMiddleware, setKitPin);
+
+  // InfluxDB query endpoints (public for dashboard display)
+  app.get('/api/influxdb/test', testInfluxDBConnection);
+  app.get('/api/influxdb/dashboard', getDashboardData);
+  app.get('/api/influxdb/units', listAllUnits);
+  app.get('/api/influxdb/units/health', getUnitsHealth);
+  app.get('/api/influxdb/units/:unitId/messages', getUnitLatestMessages);
+  app.get('/api/influxdb/units/:unitId/gps', getUnitGPS);
+  app.get('/api/influxdb/units/:unitId/sensors', getUnitSensors);
+
+  // Message Counter endpoints (from message-counter service)
+  app.post('/api/message-counter/update', receiveCounterUpdate); // Receives updates from message-counter container
+  app.get('/api/message-counter/counts', getCounters); // Get all current counts
+  app.post('/api/message-counter/reset/:unitId', authMiddleware, resetCounter); // Reset specific unit counter
+  app.post('/api/message-counter/reset-all', authMiddleware, resetAllCounters); // Reset all counters
 
   // Start background pinger
   startPinger();

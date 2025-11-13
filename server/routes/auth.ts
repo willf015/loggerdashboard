@@ -19,6 +19,9 @@ export async function login(req: Request, res: Response): Promise<void> {
 
     const token = generateToken(user.id, user.username);
 
+    // Determine role based on username (admin/admin123 is always admin)
+    const roles = user.username === 'admin' ? ['admin'] : ['user'];
+
     res.json({
       success: true,
       token,
@@ -26,7 +29,9 @@ export async function login(req: Request, res: Response): Promise<void> {
         id: user.id,
         username: user.username,
         email: user.email,
-        allowedUnits: (user as any).allowedUnits || []
+        allowedUnits: (user as any).allowedUnits || [],
+        role: roles.includes('admin') ? 'admin' : 'user',
+        roles: roles
       }
     });
   } catch (error) {
@@ -37,7 +42,7 @@ export async function login(req: Request, res: Response): Promise<void> {
 
 export async function register(req: Request, res: Response): Promise<void> {
   try {
-    const { username, password, email } = req.body;
+    const { username, password, email, organization, justification } = req.body;
 
     if (!username || !password) {
       res.status(400).json({ error: 'Username and password are required' });
@@ -49,13 +54,16 @@ export async function register(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    const user = await createUser(username, password, email);
+    const user = await createUser(username, password, email, organization, justification);
     if (!user) {
       res.status(409).json({ error: 'Username already exists' });
       return;
     }
 
     const token = generateToken(user.id, user.username);
+
+    // Determine role based on username (admin is always admin)
+    const roles = user.username === 'admin' ? ['admin'] : ['user'];
 
     res.status(201).json({
       success: true,
@@ -64,7 +72,11 @@ export async function register(req: Request, res: Response): Promise<void> {
         id: user.id,
         username: user.username,
         email: user.email,
-        allowedUnits: (user as any).allowedUnits || []
+        organization: (user as any).organization || '',
+        justification: (user as any).justification || '',
+        allowedUnits: (user as any).allowedUnits || [],
+        role: roles.includes('admin') ? 'admin' : 'user',
+        roles: roles
       }
     });
   } catch (error) {

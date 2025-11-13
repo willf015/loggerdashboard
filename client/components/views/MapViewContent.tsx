@@ -62,7 +62,7 @@ interface LogEntry {
   origin?: {
     id: string;
   };
-  // Optional server federation metadata (added by Flask ingress)
+  // Optional server federation metadata
   server_id?: string;
   server_lat?: number | string;
   server_long?: number | string;
@@ -786,7 +786,7 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
       const lat = rawLat != null ? Number(rawLat) : NaN;
       const lon = rawLon != null ? Number(rawLon) : NaN;
 
-      // Prefer Flask receipt time if present to avoid mismatches with dashboard recency
+      // Use server receipt time if available, otherwise fall back to message time
       const tsStr = (log as any).server_received_at || (log as any).serverReceivedAt || log.time;
       const ts = new Date(tsStr).getTime();
       const isSystem = (log as any).msg?.type_ === 'SystemMessage';
@@ -1212,7 +1212,7 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
     fetchLogsAndProcessGPS();
   }, []); // Remove fetchLogsAndProcessGPS dependency to prevent infinite loop
 
-  // Auto-refresh polling: periodically fetch logs so map updates when Flask receives new messages
+  // Auto-refresh polling: periodically fetch logs so map updates when new messages arrive
   const [autoRefreshMs] = useState<number>(5000); // poll every 5s
   useEffect(() => {
     let mounted = true;

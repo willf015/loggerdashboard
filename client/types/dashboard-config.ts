@@ -118,8 +118,8 @@ export const DEFAULT_DASHBOARD_CONFIG: DashboardConfig = {
     useGrayscale: true,
   },
   activityTimeoutConfig: {
-    yellowThresholdMinutes: 15, // Show yellow warning after 15 minutes
-    redThresholdMinutes: 30,    // Show red inactive after 30 minutes
+    yellowThresholdMinutes: 30, // Show yellow warning after 30 minutes
+    redThresholdMinutes: 90,    // Show red inactive after 90 minutes
   },
   logsConfig: {
     fetchLimit: 2000,

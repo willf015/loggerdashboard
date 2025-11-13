@@ -17,6 +17,7 @@ import { LogEntry as ImportedLogEntry, SearchQuery } from '@/lib/log-search';
 import { authenticatedGet, handleApiResponse } from '@/lib/api';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { SystemViewContent } from '@/components/views/SystemViewContent';
+import { SystemConfigurationView } from '@/components/views/SystemConfigurationView';
 
 // GPS Override interface (local to this file for timezone purposes)
 interface UnitGPSOverride {
@@ -364,6 +365,9 @@ export default function UnitDetail() {
   const [refreshing, setRefreshing] = useState(false);
   const [gpsOverride, setGpsOverride] = useState<UnitGPSOverride | null>(null);
   const [unitIPConfig, setUnitIPConfig] = useState<UnitIPConfig | null>(null);
+  const [kits, setKits] = useState<any[]>([]);
+  const [kitsLoading, setKitsLoading] = useState(false);
+  const [hasFetchedKits, setHasFetchedKits] = useState(false);
 
   // Voltage chart filters
   const [voltageYMin, setVoltageYMin] = useState(10);
@@ -409,60 +413,68 @@ export default function UnitDetail() {
     try {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort('Request timeout'), 10000);
-      let response: Response;
+
       try {
-        response = await authenticatedGet("/api/external-logs", { signal: controller.signal, cache: 'no-cache', headers: { 'X-Silent': '1' } });
-      } catch (e) {
-        console.warn('UnitDetail: network fetch failed, continuing with empty data', e);
-        // Construct an empty response-like object
-        response = {
-          ok: false,
-          status: 0,
-          statusText: 'Network error',
-          headers: new Headers({ 'Content-Type': 'application/json', 'X-Network-Error': 'true' }),
-          async json() { return []; },
-          async text() { return JSON.stringify({ error: 'Network error' }); }
-        } as unknown as Response;
-      } finally {
+        // Fetch all messages from InfluxDB
+        const response = await fetch(`/api/influxdb/units/${unitId}/messages?timeRange=-24h`, {
+          signal: controller.signal,
+          cache: 'no-cache',
+          headers: { 'Accept': 'application/json' },
+          credentials: 'same-origin'
+        });
         clearTimeout(timeout);
-      }
 
-      let allLogs: any[] = [];
-      if (response.ok) {
-        try { allLogs = await response.json(); } catch { allLogs = []; }
-      } else {
-        const isNetwork = response.status === 0 || response.headers.get('X-Network-Error') === 'true';
-        if (!isNetwork) {
-          setError(`Failed to load logs (HTTP ${response.status})`);
+        let allLogs: any[] = [];
+        if (response.ok) {
+          try {
+            const data = await response.json();
+            // Convert InfluxDB format to LogEntry format
+            allLogs = (data.messages || []).map((msg: any) => ({
+              time: msg.time || msg._time || new Date().toISOString(),
+              server_received_at: msg.time || msg._time || new Date().toISOString(),
+              origin: {
+                id: msg.buoy_id || msg.unit_id || 'unknown'
+              },
+              msg: {
+                type_: msg.type_ || msg._measurement || 'Unknown',
+                ...msg
+              }
+            }));
+          } catch {
+            allLogs = [];
+          }
         }
+
+        allLogs = Array.isArray(allLogs) ? allLogs : [];
+        setLogs(allLogs);
+
+        // Find unit-specific logs and status
+        const unitLogs = allLogs.filter((log: LogEntry) => log.origin?.id === unitId);
+
+        if (unitLogs.length > 0) {
+          // Sort by server time and get latest
+          const sortedLogs = unitLogs.sort((a: LogEntry, b: LogEntry) => {
+            const timeA = new Date(a.server_received_at || a.time).getTime();
+            const timeB = new Date(b.server_received_at || b.time).getTime();
+            return timeB - timeA;
+          });
+
+          const latestLog = sortedLogs[0];
+          setUnitStatus({
+            id: unitId,
+            lastMessageTime: latestLog.time,
+            lastServerTime: latestLog.server_received_at || latestLog.time,
+            messageCount: unitLogs.length,
+            lastMessageType: latestLog.msg?.type_ || 'Unknown',
+            type: unitType!
+          });
+        }
+
+        setLastUpdate(new Date());
+      } catch (e) {
+        console.warn('UnitDetail: fetch failed', e);
+        setError('Failed to load logs');
       }
-
-      allLogs = Array.isArray(allLogs) ? allLogs : [];
-      setLogs(allLogs);
-
-      // Find unit-specific logs and status
-      const unitLogs = allLogs.filter((log: LogEntry) => log.origin?.id === unitId);
-
-      if (unitLogs.length > 0) {
-        // Sort by server time and get latest
-        const sortedLogs = unitLogs.sort((a: LogEntry, b: LogEntry) => {
-          const timeA = new Date(a.server_received_at || a.time).getTime();
-          const timeB = new Date(b.server_received_at || b.time).getTime();
-          return timeB - timeA;
-        });
-
-        const latestLog = sortedLogs[0];
-        setUnitStatus({
-          id: unitId,
-          lastMessageTime: latestLog.time,
-          lastServerTime: latestLog.server_received_at || latestLog.time,
-          messageCount: unitLogs.length,
-          lastMessageType: latestLog.msg?.type_ || 'Unknown',
-          type: unitType!
-        });
-      }
-
-      setLastUpdate(new Date());
     } catch (err) {
       console.warn("UnitDetail: Error fetching data:", err instanceof Error ? err.message : String(err));
       setError(err instanceof Error ? err.message : "Unknown error occurred");
@@ -629,6 +641,59 @@ export default function UnitDetail() {
     setUnitIPConfig(ipConfig);
   };
 
+  // Fetch kits from REST API through server proxy
+  const fetchKits = useCallback(async () => {
+    if (!unitIPConfig) {
+      setKits([]);
+      setHasFetchedKits(false);
+      return;
+    }
+
+    setKitsLoading(true);
+    setHasFetchedKits(true);
+    try {
+      const port = unitIPConfig.port || 8000;
+      const response = await authenticatedGet(
+        `/api/unit-kits?ip=${encodeURIComponent(unitIPConfig.ipAddress)}&port=${encodeURIComponent(port)}`
+      );
+
+      if (response.ok) {
+        const data = await handleApiResponse<any>(response);
+        const kitsList = Array.isArray(data) ? data : data.kits || [];
+
+        // Transform kit strings into Kit objects
+        const kitObjects = kitsList.map((kit: string | any, index: number) => {
+          if (typeof kit === 'string') {
+            return {
+              id: kit,
+              name: kit,
+              status: 'healthy' as const,
+              lastUpdate: new Date().toLocaleTimeString(),
+            };
+          }
+          // If already an object, ensure it has required properties
+          return {
+            id: kit.id || kit.name || `kit-${index}`,
+            name: kit.name || kit.id || `Kit ${index + 1}`,
+            status: kit.status || 'healthy',
+            lastUpdate: kit.lastUpdate || new Date().toLocaleTimeString(),
+            ...kit,
+          };
+        });
+
+        setKits(kitObjects);
+      } else {
+        console.warn(`Failed to fetch kits: ${response.status}`);
+        setKits([]);
+      }
+    } catch (error) {
+      console.warn('Failed to fetch kits from unit:', error);
+      setKits([]);
+    } finally {
+      setKitsLoading(false);
+    }
+  }, [unitIPConfig]);
+
   // Direct navigation to system config with saved IP
   const handleChangeSettings = () => {
     if (unitIPConfig) {
@@ -683,6 +748,11 @@ export default function UnitDetail() {
 
     loadSettings();
   }, [unitId]);
+
+  // Fetch kits when IP config is available
+  useEffect(() => {
+    fetchKits();
+  }, [fetchKits]);
 
   // Auto-refresh setup
   useEffect(() => {
@@ -771,13 +841,8 @@ export default function UnitDetail() {
           </div>
         )}
 
-        {unitLogs.length === 0 ? (
-          <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-200/60 dark:border-slate-700/60 p-8 text-center">
-            <AlertCircle className="w-12 h-12 mx-auto mb-4 text-slate-400" />
-            <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100 mb-2">No Data Found</h3>
-            <p className="text-slate-600 dark:text-slate-400">No messages have been received from {unitTypeName} {unitId}</p>
-          </div>
-        ) : (
+        {/* Status Cards - only show if we have data */}
+        {unitLogs.length > 0 && (
           <>
             {/* Status Cards */}
             <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
@@ -842,22 +907,24 @@ export default function UnitDetail() {
                         {effectiveGPS.latitude.toFixed(4)}°N
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        {effectiveGPS.longitude.toFixed(4)}°W • {effectiveGPS.isOverride ? 'Hardcoded' : 'Live GPS'}
+                        {effectiveGPS.longitude.toFixed(4)}°W ��� {effectiveGPS.isOverride ? 'Hardcoded' : 'Live GPS'}
                       </p>
                     </CardContent>
                   </Card>
                 ) : null;
               })()}
             </div>
+          </>
+        )}
 
-            {/* Tabbed Content */}
-            <Tabs defaultValue="system" className="space-y-6">
+        {/* Tabbed Content - Always shown */}
+        <Tabs defaultValue="system" className="space-y-6">
               <TabsList className="flex w-full space-x-2 overflow-x-auto">
-                <TabsTrigger value="system" className="flex items-center space-x-2">
+                <TabsTrigger key="system" value="system" className="flex items-center space-x-2">
                   <span>System View</span>
                 </TabsTrigger>
                 {messageTypes.includes('VoltageMessage') && (
-                  <TabsTrigger value="voltage" className="flex items-center space-x-2">
+                  <TabsTrigger key="voltage" value="voltage" className="flex items-center space-x-2">
                     <TrendingUp className="w-4 h-4" />
                     <span>Voltage</span>
                     <span className="text-xs bg-slate-200 dark:bg-slate-600 px-1.5 py-0.5 rounded-full">
@@ -866,7 +933,7 @@ export default function UnitDetail() {
                   </TabsTrigger>
                 )}
                 {messageTypes.includes('GpsMessage') && (
-                  <TabsTrigger value="gps" className="flex items-center space-x-2">
+                  <TabsTrigger key="gps" value="gps" className="flex items-center space-x-2">
                     <MapPin className="w-4 h-4" />
                     <span>GPS Track</span>
                     <span className="text-xs bg-slate-200 dark:bg-slate-600 px-1.5 py-0.5 rounded-full">
@@ -875,7 +942,7 @@ export default function UnitDetail() {
                   </TabsTrigger>
                 )}
                 {messageTypes.includes('RxLiveStatusMessage') && (
-                  <TabsTrigger value="sensors" className="flex items-center space-x-2">
+                  <TabsTrigger key="sensors" value="sensors" className="flex items-center space-x-2">
                     <Activity className="w-4 h-4" />
                     <span>Sensors</span>
                     <span className="text-xs bg-slate-200 dark:bg-slate-600 px-1.5 py-0.5 rounded-full">
@@ -884,7 +951,7 @@ export default function UnitDetail() {
                   </TabsTrigger>
                 )}
                 {messageTypes.includes('MaximetMessage') && (
-                  <TabsTrigger value="weather" className="flex items-center space-x-2">
+                  <TabsTrigger key="weather" value="weather" className="flex items-center space-x-2">
                     <Navigation className="w-4 h-4" />
                     <span>Weather</span>
                     <span className="text-xs bg-slate-200 dark:bg-slate-600 px-1.5 py-0.5 rounded-full">
@@ -892,14 +959,14 @@ export default function UnitDetail() {
                     </span>
                   </TabsTrigger>
                 )}
-                <TabsTrigger value="logs" className="flex items-center space-x-2">
+                <TabsTrigger key="logs" value="logs" className="flex items-center space-x-2">
                   <Database className="w-4 h-4" />
                   <span>All Logs</span>
                   <span className="text-xs bg-slate-200 dark:bg-slate-600 px-1.5 py-0.5 rounded-full">
                     {unitLogs.length}
                   </span>
                 </TabsTrigger>
-                <TabsTrigger value="settings" className="flex items-center space-x-2">
+                <TabsTrigger key="settings" value="settings" className="flex items-center space-x-2">
                   <Settings className="w-4 h-4" />
                   <span>Settings</span>
                   {gpsOverride?.enabled && (
@@ -907,6 +974,10 @@ export default function UnitDetail() {
                       GPS
                     </span>
                   )}
+                </TabsTrigger>
+                <TabsTrigger key="config" value="config" className="flex items-center space-x-2">
+                  <Settings className="w-4 h-4" />
+                  <span>REST API Config</span>
                 </TabsTrigger>
               </TabsList>
 
@@ -916,8 +987,10 @@ export default function UnitDetail() {
                   unitType={unitType}
                   unitId={unitId || ''}
                   unitColor={unitColor}
-                  kits={[]}
-                  loading={false}
+                  kits={kits}
+                  loading={kitsLoading}
+                  hasFetchedKits={hasFetchedKits}
+                  unitIPConfig={unitIPConfig}
                 />
               </TabsContent>
 
@@ -1535,6 +1608,14 @@ export default function UnitDetail() {
                 />
               </TabsContent>
 
+              {/* REST API Configuration Tab */}
+              <TabsContent value="config" className="space-y-6">
+                <SystemConfigurationView
+                  unitIPConfig={unitIPConfig}
+                  loading={kitsLoading}
+                />
+              </TabsContent>
+
               {/* All Logs Tab */}
               <TabsContent value="logs" className="space-y-6">
                 <Card>
@@ -1649,7 +1730,14 @@ export default function UnitDetail() {
                 </Card>
               </TabsContent>
             </Tabs>
-          </>
+
+        {/* No Data Message - Show when no logs available */}
+        {unitLogs.length === 0 && (
+          <Card className="p-8 text-center">
+            <AlertCircle className="w-12 h-12 mx-auto mb-4 text-slate-400" />
+            <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100 mb-2">No Data Found</h3>
+            <p className="text-slate-600 dark:text-slate-400">No messages have been received from {unitTypeName} {unitId}</p>
+          </Card>
         )}
       </div>
     </div>

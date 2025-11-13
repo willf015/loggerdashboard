@@ -22,6 +22,34 @@ export const isOAuthToken = (): boolean => {
 // Export getAuthToken for external use
 export { getAuthToken };
 
+// Create a Response-like fallback object for error handling
+const createErrorResponse = (status: number, statusText: string, message: string): Response => {
+  const responseInit: ResponseInit = { status, statusText };
+  const body = JSON.stringify({ error: message });
+
+  // Try to create a real Response object if possible
+  try {
+    return new Response(body, {
+      status,
+      statusText,
+      headers: { 'Content-Type': 'application/json', 'X-Network-Error': 'true' }
+    });
+  } catch {
+    // Fallback for environments where Response constructor might not work
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      statusText,
+      headers: new Headers({ 'Content-Type': 'application/json', 'X-Network-Error': 'true' }),
+      async json() { return { error: message }; },
+      async text() { return body; },
+      async blob() { return new Blob([body], { type: 'application/json' }); },
+      async arrayBuffer() { return new TextEncoder().encode(body).buffer; },
+      clone() { return this; },
+    } as unknown as Response;
+  }
+};
+
 // Authenticated fetch wrapper
 export const authenticatedFetch = async (
   url: string,
@@ -43,10 +71,8 @@ export const authenticatedFetch = async (
 
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
-  } else {
-    // If there's no token, proceed without Authorization header but warn
-    console.warn('No authentication token available — proceeding without Authorization header');
   }
+  // Keycloak authentication removed - proceed without auth header
 
   try {
     const response = await fetch(url, {
@@ -56,10 +82,6 @@ export const authenticatedFetch = async (
       credentials: 'same-origin',
     });
 
-    // If OAuth token is expired (401), log warning
-    if (response.status === 401 && isOAuthToken()) {
-      console.warn('OAuth token may be expired. Consider implementing token refresh.');
-    }
 
     return response;
   } catch (err) {
@@ -74,20 +96,14 @@ export const authenticatedFetch = async (
       message = String(err);
     }
 
-    if (!silent) {
+    // Suppress logging for AbortError and network errors during reload - these are expected
+    if (!silent && !(aborted)) {
       console.debug('authenticatedFetch network error for', url, message, err);
     }
 
     // If this was an intentional abort (e.g., race winner), and we're in silent mode, skip fallback entirely
     if (silent && aborted) {
-      return {
-        ok: false,
-        status: 0,
-        statusText: message,
-        headers: new Headers({ 'Content-Type': 'application/json', 'X-Network-Error': 'true' }),
-        async json() { return { error: message }; },
-        async text() { return JSON.stringify({ error: message }); }
-      } as unknown as Response;
+      return createErrorResponse(0, message, message);
     }
 
     // If this looks like a relative path, attempt a fallback using window.location.origin
@@ -107,18 +123,7 @@ export const authenticatedFetch = async (
     }
 
     // Return a Response-like object indicating network failure (ok: false, status 0)
-    return {
-      ok: false,
-      status: 0,
-      statusText: message,
-      headers: new Headers({ 'Content-Type': 'application/json', 'X-Network-Error': 'true' }),
-      async json() {
-        return { error: message };
-      },
-      async text() {
-        return JSON.stringify({ error: message });
-      }
-    } as unknown as Response;
+    return createErrorResponse(0, message, message);
   }
 };
 
@@ -145,9 +150,15 @@ export const authenticatedPost = async (
 
 // Helper to handle common API response patterns
 export const handleApiResponse = async <T>(response: Response): Promise<T> => {
+  // Handle error responses (status 0 indicates network error from createErrorResponse)
+  if (response.status === 0) {
+    const errorMsg = response.statusText || 'Network error';
+    throw new Error(errorMsg);
+  }
+
   if (!response.ok) {
     let errorMessage = `HTTP ${response.status}: ${response.statusText}`;
-    
+
     try {
       const errorData = await response.json();
       if (errorData.error) {
@@ -156,9 +167,13 @@ export const handleApiResponse = async <T>(response: Response): Promise<T> => {
     } catch {
       // Response might not be JSON
     }
-    
+
     throw new Error(errorMessage);
   }
 
-  return response.json();
+  try {
+    return response.json();
+  } catch (err) {
+    throw new Error(`Failed to parse response: ${err instanceof Error ? err.message : String(err)}`);
+  }
 };

@@ -7,53 +7,64 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { DarkModeProvider } from "@/contexts/DarkModeContext";
-import { AuthProvider } from "@/contexts/AuthContext";
-import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
+
+// Suppress "Failed to fetch" errors during development/hot reload
+// These are transient network errors that don't indicate real issues
+if (typeof window !== 'undefined') {
+  const originalError = console.error;
+  console.error = function(...args) {
+    const firstArg = args[0]?.toString?.() || '';
+    // Suppress "Failed to fetch" TypeError which is expected during hot reload
+    if (firstArg.includes('Failed to fetch')) {
+      return;
+    }
+    originalError.apply(console, args);
+  };
+}
+import { ErrorBoundary } from "@/components/error-boundary";
 import Index from "./pages/Index";
 import UnitDetail from "./pages/UnitDetail";
 import MapView from "./pages/MapView";
 import SystemConfig from "./pages/SystemConfig";
 import Settings from "./pages/Settings";
 import AllLogs from "./pages/AllLogs";
-import MeshtasticNetwork from "./pages/MeshtasticNetwork";
 import LoRaMesh from "./pages/LoRaMesh";
 import MeshNetworkDiagnostics from "./pages/MeshNetworkDiagnostics";
 import MeshtasticAggregator from "./pages/MeshtasticAggregator";
-import AuthDatabase from "./pages/AuthDatabase";
 import NotFound from "./pages/NotFound";
-import Login from "./pages/Login";
+import RoleManagement from "./pages/RoleManagement";
+import PagePermissions from "./pages/PagePermissions";
+import AccountSettings from "./pages/AccountSettings";
 
 const queryClient = new QueryClient();
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
-    <AuthProvider>
-      <DarkModeProvider>
-        <TooltipProvider>
-          <Toaster />
-          <Sonner />
-          <BrowserRouter>
-            <ProtectedRoute>
-              <Routes>
-                <Route path="/" element={<Index />} />
-                <Route path="/unit/:unitId" element={<UnitDetail />} />
-                <Route path="/map-view" element={<MapView />} />
-                <Route path="/system-config" element={<SystemConfig />} />
-                <Route path="/settings" element={<Settings />} />
-                <Route path="/all-logs" element={<AllLogs />} />
-                <Route path="/meshtastic-network" element={<MeshtasticNetwork />} />
-                <Route path="/meshtastic-aggregator" element={<MeshtasticAggregator />} />
-                <Route path="/lora-mesh" element={<LoRaMesh />} />
-                <Route path="/mesh-network-diagnostics" element={<MeshNetworkDiagnostics />} />
-                <Route path="/auth-database" element={<AuthDatabase />} />
-                {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
-                <Route path="*" element={<NotFound />} />
-              </Routes>
-            </ProtectedRoute>
-          </BrowserRouter>
-        </TooltipProvider>
-      </DarkModeProvider>
-    </AuthProvider>
+    <DarkModeProvider>
+      <TooltipProvider>
+      <Toaster />
+      <Sonner />
+      <ErrorBoundary>
+        <BrowserRouter>
+        <Routes>
+          <Route path="/" element={<Index />} />
+          <Route path="/unit/:unitId" element={<UnitDetail />} />
+          <Route path="/map-view" element={<MapView />} />
+          <Route path="/system-config" element={<SystemConfig />} />
+          <Route path="/settings" element={<Settings />} />
+          <Route path="/all-logs" element={<AllLogs />} />
+          <Route path="/meshtastic-aggregator" element={<MeshtasticAggregator />} />
+          <Route path="/lora-mesh" element={<LoRaMesh />} />
+          <Route path="/mesh-network-diagnostics" element={<MeshNetworkDiagnostics />} />
+          <Route path="/role-management" element={<RoleManagement />} />
+          <Route path="/page-permissions" element={<PagePermissions />} />
+          <Route path="/account-settings" element={<AccountSettings />} />
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+        </BrowserRouter>
+      </ErrorBoundary>
+      </TooltipProvider>
+    </DarkModeProvider>
   </QueryClientProvider>
 );
 

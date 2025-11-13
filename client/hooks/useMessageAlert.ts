@@ -33,15 +33,11 @@ export const useMessageAlert = (reportedUnits: Map<string, UnitStatus>) => {
     currentUnits.forEach((currentUnit, unitId) => {
       const previousUnit = previousUnits.get(unitId);
       
-      // Detect new message if:
-      // 1. Unit didn't exist before (new unit), OR
-      // 2. Message count increased, OR  
-      // 3. Last message time changed
-      const hasNewMessage = !previousUnit || 
-        currentUnit.messageCount > previousUnit.messageCount ||
-        currentUnit.lastServerTime !== previousUnit.lastServerTime;
+      // Detect new message if message count increased (not just timestamp changed)
+      const messageCountIncreased = previousUnit &&
+        currentUnit.messageCount > previousUnit.messageCount;
 
-      if (hasNewMessage && previousUnit) { // Only trigger for existing units getting new messages
+      if (messageCountIncreased) { // Only trigger when actual new messages arrive
         console.log(`🔔 [MESSAGE ALERT] ${new Date().toLocaleTimeString()} - New message detected for unit ${unitId}:`, {
           previousCount: previousUnit?.messageCount || 0,
           currentCount: currentUnit.messageCount,

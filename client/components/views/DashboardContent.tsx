@@ -11,7 +11,7 @@ import { useExternalSettingsHealth } from '@/hooks/useExternalSettingsHealth';
 interface UnitStatus {
   id: string;
   lastMessageTime: string; // Original device time
-  lastServerTime: string;  // Flask server received time (more reliable)
+  lastServerTime: string;  // InfluxDB server received time
   messageCount: number;
   lastMessageType: string;
   type: 'drifter' | 'buoy' | 'shore-station';
@@ -232,8 +232,8 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
   // Calculate time difference for status colors only
   const timeDiffMs = Date.now() - new Date(unit.lastServerTime).getTime();
 
-  // Use the time since hook for live updating display
-  const timeSinceLastReport = useTimeSince(unit.lastServerTime);
+  // Use the time since hook for live updating display (using lastMessageTime which is updated via WebSocket)
+  const timeSinceLastReport = useTimeSince(unit.lastMessageTime);
 
   // Weather cycling state
   const [currentWeatherIndex, setCurrentWeatherIndex] = useState(0);
@@ -295,8 +295,9 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
   const customIcon = getUnitIcon(unit.id);
 
   // Get timeout thresholds from config
-  const yellowThresholdMs = (dashboardConfig.activityTimeoutConfig?.yellowThresholdMinutes || 15) * 60 * 1000;
-  const redThresholdMs = (dashboardConfig.activityTimeoutConfig?.redThresholdMinutes || 30) * 60 * 1000;
+  // Green: < 30 min, Yellow: 30-90 min, Red: > 90 min
+  const yellowThresholdMs = (dashboardConfig.activityTimeoutConfig?.yellowThresholdMinutes || 30) * 60 * 1000;
+  const redThresholdMs = (dashboardConfig.activityTimeoutConfig?.redThresholdMinutes || 90) * 60 * 1000;
 
   // Determine status color based on configurable time thresholds, orange if geofence breached
   let statusColor = 'text-green-600 dark:text-green-400'; // Recent
@@ -730,7 +731,7 @@ interface UnitSectionProps {
   nicknamesMap?: Record<string, string>;
 }
 
-function UnitSection({ group, units, dashboardConfig, logs, isCompressedView, mobileGridCols, onUnitClick, messageAlerts, pingStatuses, nicknamesMap }: UnitSectionProps) {
+const UnitSection = React.memo(function UnitSection({ group, units, dashboardConfig, logs, isCompressedView, mobileGridCols, onUnitClick, messageAlerts, pingStatuses, nicknamesMap }: UnitSectionProps) {
   if (units.length === 0 || !group.enabled) return null;
 
   // Grid classes for different views
@@ -798,7 +799,7 @@ function UnitSection({ group, units, dashboardConfig, logs, isCompressedView, mo
       </div>
     </div>
   );
-}
+});
 
 export default function DashboardContent({
   error,
@@ -977,26 +978,45 @@ export default function DashboardContent({
   return (
     <>
       {error && !error.includes('cancelled') && !error.includes('Component unmounted') && (
-        <div className="mb-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg p-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center">
-              <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 mr-2" />
-              <div className="text-sm text-amber-800 dark:text-amber-300">
-                Connection issues detected - retrying automatically
-              </div>
+        <div className={`mb-4 rounded-lg p-4 border flex items-center justify-between ${
+          error.includes('REST API') || error.includes('Unable to connect')
+            ? 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800'
+            : 'bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800'
+        }`}>
+          <div className="flex items-center">
+            <AlertCircle className={`w-5 h-5 mr-3 flex-shrink-0 ${
+              error.includes('REST API') || error.includes('Unable to connect')
+                ? 'text-red-600 dark:text-red-400'
+                : 'text-amber-600 dark:text-amber-400'
+            }`} />
+            <div className={`text-sm ${
+              error.includes('REST API') || error.includes('Unable to connect')
+                ? 'text-red-800 dark:text-red-300'
+                : 'text-amber-800 dark:text-amber-300'
+            }`}>
+              <div className="font-medium">{error}</div>
+              {error.includes('REST API') && (
+                <div className="text-xs mt-1 opacity-75">
+                  Try running: <code className="bg-black/20 px-1 rounded">docker-compose up restapi</code>
+                </div>
+              )}
             </div>
-            {onRetry && (
-              <Button
-                onClick={onRetry}
-                variant="outline"
-                size="sm"
-                className="text-amber-700 dark:text-amber-300 border-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40 ml-3"
-              >
-                <RefreshCw className="w-3 h-3 mr-1" />
-                Retry Now
-              </Button>
-            )}
           </div>
+          {onRetry && (
+            <Button
+              onClick={onRetry}
+              variant="outline"
+              size="sm"
+              className={`ml-3 flex-shrink-0 ${
+                error.includes('REST API') || error.includes('Unable to connect')
+                  ? 'text-red-700 dark:text-red-300 border-red-300 hover:bg-red-100 dark:hover:bg-red-900/40'
+                  : 'text-amber-700 dark:text-amber-300 border-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40'
+              }`}
+            >
+              <RefreshCw className="w-3 h-3 mr-1" />
+              Retry Now
+            </Button>
+          )}
         </div>
       )}
 
@@ -1097,15 +1117,6 @@ export default function DashboardContent({
       )}
 
       {/* Summary when no equipment units */}
-      {reportedUnits.size === 0 && (
-        <div className="mb-6 bg-slate-50 dark:bg-slate-800 rounded-xl shadow-sm border border-slate-200/60 dark:border-slate-700/60 p-8 text-center">
-          <div className="text-slate-500 dark:text-slate-400">
-            <AlertCircle className="w-12 h-12 mx-auto mb-4 opacity-50" />
-            <h3 className="text-lg font-medium mb-2">No Equipment Units Detected</h3>
-            <p className="text-sm">Start Flask server with <code className="bg-slate-200 dark:bg-slate-700 px-1 rounded">python3 flask_server.py</code> to receive real unit data</p>
-          </div>
-        </div>
-      )}
 
     </>
   );

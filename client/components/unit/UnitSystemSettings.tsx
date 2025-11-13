@@ -85,7 +85,7 @@ interface UnitGPSOverride {
   lastUpdated: string;
 }
 
-interface UnitIPConfig {
+export interface UnitIPConfig {
   unitId: string;
   ipAddress: string;
   port: string;
@@ -410,7 +410,7 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
         lastUpdated: new Date().toISOString()
       };
 
-      // Persist to Flask
+      // Persist to server
       let resp = await settingsFetch(`/${encodeURIComponent(unitId)}`, {
         method: 'PATCH',
         body: JSON.stringify({ gpsOverride: newOverride })
@@ -458,7 +458,7 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
         lastUpdated: new Date().toISOString()
       };
 
-      // Persist to Flask
+      // Persist to server
       let resp = await settingsFetch(`/${encodeURIComponent(unitId)}`, {
         method: 'PATCH',
         body: JSON.stringify({ ipConfig: newIPConfig })
@@ -496,7 +496,7 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
 
     try {
       const trimmed = nickname.trim();
-      // Persist to Flask via proxy
+      // Persist to server
       let resp = await settingsFetch(`/${encodeURIComponent(unitId)}`, {
         method: 'PATCH',
         body: JSON.stringify({ nickname: trimmed || null })
@@ -561,7 +561,7 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
         lastUpdated: new Date().toISOString()
       };
 
-      // Persist to Flask
+      // Persist to server
       let resp = await settingsFetch(`/${encodeURIComponent(unitId)}`, {
         method: 'PATCH',
         body: JSON.stringify({ geofence: newGeofence })
@@ -934,12 +934,12 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-lg">Unit Settings</CardTitle>
-          <CardDescription>Connect to Flask settings server to view and modify settings</CardDescription>
+          <CardDescription>Unit settings and configuration</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="flex items-center justify-between p-3 bg-amber-50 dark:bg-amber-900/20 rounded-lg border border-amber-200 dark:border-amber-800">
             <div className="text-xs text-amber-800 dark:text-amber-200">
-              {extStatus === 'checking' ? 'Checking connection…' : 'Not connected to Flask settings server.'}
+              {extStatus === 'checking' ? 'Checking connection…' : 'Settings server not available.'}
               {extDetails && (
                 <div className="mt-1 text-[11px] opacity-80">
                   Base: {extDetails.base} · health_status: {String(extDetails.health_status)}

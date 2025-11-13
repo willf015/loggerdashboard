@@ -37,7 +37,14 @@ export function useSystemConfig(): UseSystemConfigReturn {
     try {
       const resp = await fetch(`${base}${path}`, { headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' }, mode: 'cors', credentials: 'omit', signal: ctrl.signal });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      return resp.json();
+      const result = await resp.json();
+      return result;
+    } catch (err) {
+      // Ensure we throw a proper Error
+      const message = err instanceof Error ? err.message : String(err);
+      const error = new Error(message);
+      error.name = 'DirectGetError';
+      throw error;
     } finally {
       clearTimeout(to);
     }
@@ -51,7 +58,14 @@ export function useSystemConfig(): UseSystemConfigReturn {
     try {
       const resp = await fetch(`${base}${path}`, { method: 'POST', headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(data), mode: 'cors', credentials: 'omit', signal: ctrl.signal });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      return resp.json();
+      const result = await resp.json();
+      return result;
+    } catch (err) {
+      // Ensure we throw a proper Error
+      const message = err instanceof Error ? err.message : String(err);
+      const error = new Error(message);
+      error.name = 'DirectPostError';
+      throw error;
     } finally {
       clearTimeout(to);
     }
@@ -126,39 +140,67 @@ export function useSystemConfig(): UseSystemConfigReturn {
   }, []);
 
   const updateTideConfig = async (data: any) => {
-    const mode = (localStorage.getItem('unitConnectionMode') as 'server'|'client') || 'server';
-    if (mode === 'client') {
-      try {
-        const updatedData = await directPost('/api/v1/tide/settings', data);
-        setTideConfig(updatedData);
-        return;
-      } catch {}
+    try {
+      const mode = (localStorage.getItem('unitConnectionMode') as 'server'|'client') || 'server';
+      if (mode === 'client') {
+        try {
+          const updatedData = await directPost('/api/v1/tide/settings', data);
+          setTideConfig(updatedData);
+          return;
+        } catch (clientErr) {
+          console.warn('Client-direct tide update failed, falling back to server:', clientErr);
+        }
+      }
+      const response = await authenticatedPost('/api/system-config/tide', data);
+      const updatedData = await handleApiResponse(response);
+      setTideConfig(updatedData);
+    } catch (err) {
+      console.error('Failed to update tide config:', err);
+      throw err;
     }
-    const response = await authenticatedPost('/api/system-config/tide', data);
-    const updatedData = await handleApiResponse(response);
-    setTideConfig(updatedData);
   };
 
   const updateLoggingConfig = async (data: any) => {
-    const mode = (localStorage.getItem('unitConnectionMode') as 'server'|'client') || 'server';
-    if (mode === 'client') {
-      try {
-        const updatedData = await directPost('/api/v1/logging/settings', data);
-        setLoggingConfig(updatedData);
-        return;
-      } catch {}
+    try {
+      const mode = (localStorage.getItem('unitConnectionMode') as 'server'|'client') || 'server';
+      if (mode === 'client') {
+        try {
+          const updatedData = await directPost('/api/v1/logging/settings', data);
+          setLoggingConfig(updatedData);
+          return;
+        } catch (clientErr) {
+          console.warn('Client-direct logging update failed, falling back to server:', clientErr);
+        }
+      }
+      const response = await authenticatedPost('/api/system-config/logging', data);
+      const updatedData = await handleApiResponse(response);
+      setLoggingConfig(updatedData);
+    } catch (err) {
+      console.error('Failed to update logging config:', err);
+      throw err;
     }
-    const response = await authenticatedPost('/api/system-config/logging', data);
-    const updatedData = await handleApiResponse(response);
-    setLoggingConfig(updatedData);
   };
 
   useEffect(() => {
-    fetchConfigs();
+    fetchConfigs().catch(err => {
+      console.error('Failed to fetch configs on mount:', err);
+      // Error state is already set by fetchConfigs
+    });
   }, [fetchConfigs]);
 
   useEffect(() => {
-    const onModeChanged = () => fetchConfigs();
+    const onModeChanged = () => {
+      try {
+        // Fire the fetch, but don't wait for it - let it complete in the background
+        fetchConfigs().catch(err => {
+          console.error('Failed to fetch configs on mode change:', err);
+          // Error state is already set by fetchConfigs
+        });
+      } catch (err) {
+        // Catch any synchronous errors
+        console.error('Sync error during mode change:', err);
+      }
+    };
     window.addEventListener('unit-connection-mode-changed', onModeChanged as EventListener);
     return () => window.removeEventListener('unit-connection-mode-changed', onModeChanged as EventListener);
   }, [fetchConfigs]);
