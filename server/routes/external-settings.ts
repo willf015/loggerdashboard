@@ -29,175 +29,232 @@ export function getSettingsBaseUrl(): string {
 }
 
 export const getAllExternalSettings: RequestHandler = async (_req, res) => {
-  const base = getSettingsBaseUrl();
-  // Try primary base first, then common local fallbacks used in development or edge networks
-  const tryUrls = [base, 'http://localhost:3000/settings', 'http://127.0.0.1:3000/settings'];
-  for (const url of tryUrls) {
-    try {
-      const resp = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
-      if (!resp.ok) continue;
-      const data = await resp.json();
-      return res.json(data);
-    } catch {
-      // try next
-    }
+  // Import and use the new database-backed unit-settings
+  try {
+    const { query } = await import('../lib/db');
+    const result = await query('SELECT * FROM unit_settings ORDER BY last_updated DESC');
+
+    const settings = result.rows.map((row: any) => ({
+      unitId: row.unit_id,
+      ipAddress: row.ip_address,
+      port: row.port,
+      description: row.description,
+      gpsOverride: row.gps_enabled ? {
+        enabled: true,
+        latitude: parseFloat(row.gps_latitude),
+        longitude: parseFloat(row.gps_longitude),
+        description: row.gps_description,
+      } : { enabled: false },
+      nickname: row.nickname,
+      lastUpdated: row.last_updated,
+    }));
+
+    res.json({ settings });
+  } catch (error) {
+    console.error('❌ Failed to fetch unit settings:', error);
+    res.status(500).json({ error: 'Failed to fetch settings' });
   }
-  res.status(502).json({ error: 'Failed to fetch external settings', details: `Tried: ${tryUrls.join(', ')}` });
 };
 
 export const getUnitExternalSettings: RequestHandler = async (req, res) => {
-  const base = getSettingsBaseUrl();
-  const tryBases = [base, 'http://localhost:3000/settings', 'http://127.0.0.1:3000/settings'];
-  for (const b of tryBases) {
-    const url = `${b}/${encodeURIComponent(req.params.unitId)}`;
-    try {
-      const resp = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(8000) });
-      if (resp.status === 404) return res.status(404).json({ error: "Not found" });
-      if (!resp.ok) continue;
-      const data = await resp.json();
-      return res.json(data);
-    } catch {}
+  try {
+    const { query } = await import('../lib/db');
+    const { unitId } = req.params;
+    const result = await query('SELECT * FROM unit_settings WHERE unit_id = $1', [unitId]);
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Unit settings not found', unitId });
+    }
+
+    const row = result.rows[0];
+    const settings = {
+      unitId: row.unit_id,
+      ipAddress: row.ip_address,
+      port: row.port,
+      description: row.description,
+      gpsOverride: row.gps_enabled ? {
+        enabled: true,
+        latitude: parseFloat(row.gps_latitude),
+        longitude: parseFloat(row.gps_longitude),
+        description: row.gps_description,
+      } : { enabled: false },
+      nickname: row.nickname,
+      lastUpdated: row.last_updated,
+    };
+
+    res.json(settings);
+  } catch (error) {
+    console.error('❌ Failed to get unit settings:', error);
+    res.status(500).json({ error: 'Failed to fetch unit settings' });
   }
-  res.status(502).json({ error: "Failed to fetch unit settings", details: `Tried bases: ${tryBases.join(', ')}` });
 };
 
 export const patchUnitExternalSettings: RequestHandler = async (req, res) => {
-  const settingsBase = getSettingsBaseUrl();
-  const url = `${settingsBase}/${encodeURIComponent(req.params.unitId)}`;
   try {
-    console.log(`[external-settings] PATCH -> ${url}`, req.body);
+    const { query } = await import('../lib/db');
+    const { unitId } = req.params;
+    const {
+      ipAddress,
+      port,
+      description,
+      gpsOverride,
+      nickname,
+    } = req.body;
 
-    // Preflight: ensure /settings exists
-    try {
-      const baseResp = await fetch(getSettingsBaseUrl(), { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(4000) });
-      if (baseResp.status === 404) {
-        const t = await baseResp.text().catch(() => '');
-        console.warn(`[external-settings] /settings base returned 404. Body:`, t);
-      }
-    } catch (e) {
-      console.warn(`[external-settings] Preflight to /settings failed:`, e instanceof Error ? e.message : String(e));
+    console.log(`📝 Updating settings for unit ${unitId}`, req.body);
+
+    // Check if unit settings exist
+    const existing = await query('SELECT id FROM unit_settings WHERE unit_id = $1', [unitId]);
+
+    if (existing.rows.length === 0) {
+      // Create new settings record
+      const result = await query(
+        `INSERT INTO unit_settings (
+          unit_id, ip_address, port, description,
+          gps_enabled, gps_latitude, gps_longitude, gps_description,
+          nickname, last_updated
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
+        RETURNING *`,
+        [
+          unitId,
+          ipAddress || null,
+          port || null,
+          description || null,
+          gpsOverride?.enabled || false,
+          gpsOverride?.latitude || null,
+          gpsOverride?.longitude || null,
+          gpsOverride?.description || null,
+          nickname || null,
+        ]
+      );
+
+      const row = result.rows[0];
+      return res.json({
+        unitId: row.unit_id,
+        ipAddress: row.ip_address,
+        port: row.port,
+        description: row.description,
+        gpsOverride: row.gps_enabled ? {
+          enabled: true,
+          latitude: parseFloat(row.gps_latitude),
+          longitude: parseFloat(row.gps_longitude),
+          description: row.gps_description,
+        } : { enabled: false },
+        nickname: row.nickname,
+        lastUpdated: row.last_updated,
+      });
     }
 
-    const resp = await fetch(url, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify(req.body ?? {}),
-      signal: AbortSignal.timeout(12000)
+    // Update existing settings
+    const result = await query(
+      `UPDATE unit_settings SET
+        ip_address = COALESCE($2, ip_address),
+        port = COALESCE($3, port),
+        description = COALESCE($4, description),
+        gps_enabled = COALESCE($5, gps_enabled),
+        gps_latitude = COALESCE($6, gps_latitude),
+        gps_longitude = COALESCE($7, gps_longitude),
+        gps_description = COALESCE($8, gps_description),
+        nickname = COALESCE($9, nickname),
+        last_updated = NOW()
+      WHERE unit_id = $1
+      RETURNING *`,
+      [
+        unitId,
+        ipAddress || null,
+        port || null,
+        description || null,
+        gpsOverride?.enabled !== undefined ? gpsOverride.enabled : null,
+        gpsOverride?.latitude || null,
+        gpsOverride?.longitude || null,
+        gpsOverride?.description || null,
+        nickname || null,
+      ]
+    );
+
+    const row = result.rows[0];
+    res.json({
+      unitId: row.unit_id,
+      ipAddress: row.ip_address,
+      port: row.port,
+      description: row.description,
+      gpsOverride: row.gps_enabled ? {
+        enabled: true,
+        latitude: parseFloat(row.gps_latitude),
+        longitude: parseFloat(row.gps_longitude),
+        description: row.gps_description,
+      } : { enabled: false },
+      nickname: row.nickname,
+      lastUpdated: row.last_updated,
     });
-
-    const contentType = resp.headers.get('content-type') || '';
-    const payload = contentType.includes('application/json') ? await resp.json().catch(() => ({})) : await resp.text();
-
-    if (!resp.ok) {
-      console.warn(`[external-settings] PATCH failed ${resp.status}: ${resp.statusText} -> ${url}`, payload);
-      // Fallback: try initializing with PUT when PATCH fails on first write
-      if (resp.status === 400 || resp.status === 404 || resp.status === 405) {
-        try {
-          console.log(`[external-settings] PUT fallback -> ${url}`);
-          const resp2 = await fetch(url, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-            body: JSON.stringify(req.body ?? {}),
-            signal: AbortSignal.timeout(12000)
-          });
-          const ct2 = resp2.headers.get('content-type') || '';
-          const payload2 = ct2.includes('application/json') ? await resp2.json().catch(() => ({})) : await resp2.text();
-          if (resp2.ok) return res.json(payload2);
-
-          console.warn(`[external-settings] PUT fallback failed ${resp2.status}: ${resp2.statusText}`, payload2);
-          console.log(`[external-settings] POST fallback -> ${url}`);
-          const resp3 = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-            body: JSON.stringify(req.body ?? {}),
-            signal: AbortSignal.timeout(12000)
-          });
-          const ct3 = resp3.headers.get('content-type') || '';
-          const payload3 = ct3.includes('application/json') ? await resp3.json().catch(() => ({})) : await resp3.text();
-          if (!resp3.ok) {
-            console.warn(`[external-settings] POST fallback failed ${resp3.status}: ${resp3.statusText}`, payload3);
-            return res.status(resp3.status).send(typeof payload3 === 'string' ? payload3 : { error: 'Upstream error (POST fallback)', details: payload3 });
-          }
-          return res.json(payload3);
-        } catch (e) {
-          console.error(`[external-settings] Fallback error -> ${url}`, e);
-        }
-      }
-      return res.status(resp.status).send(typeof payload === 'string' ? payload : { error: 'Upstream error', details: payload });
-    }
-
-    res.json(payload);
-  } catch (err) {
-    console.error(`[external-settings] PATCH error -> ${url}`, err);
-    // Network failure fallback hosts
-    const fallbacks = ['http://localhost:3000/settings', 'http://127.0.0.1:3000/settings'];
-    for (const fb of fallbacks) {
-      try {
-        const fbUrl = `${fb}/${encodeURIComponent(req.params.unitId)}`;
-        console.log(`[external-settings] PATCH fallback trying -> ${fbUrl}`);
-        let resp = await fetch(fbUrl, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify(req.body ?? {}),
-          signal: AbortSignal.timeout(10000)
-        });
-        if (!resp.ok) {
-          // try PUT then POST
-          resp = await fetch(fbUrl, { method: 'PUT', headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(req.body ?? {}), signal: AbortSignal.timeout(10000) });
-          if (!resp.ok) {
-            resp = await fetch(fbUrl, { method: 'POST', headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(req.body ?? {}), signal: AbortSignal.timeout(10000) });
-          }
-        }
-        if (!resp.ok) continue;
-        const payload = await resp.json().catch(() => ({}));
-        return res.json(payload);
-      } catch {}
-    }
-    res.status(502).json({ error: "Failed to update unit settings", details: err instanceof Error ? err.message : String(err), tried: fallbacks });
+  } catch (error) {
+    console.error('❌ Failed to update unit settings:', error);
+    res.status(500).json({ error: 'Failed to update settings' });
   }
 };
 
 export const putUnitExternalSettings: RequestHandler = async (req, res) => {
-  const settingsBase = getSettingsBaseUrl();
-  const url = `${settingsBase}/${encodeURIComponent(req.params.unitId)}`;
   try {
-    console.log(`[external-settings] PUT -> ${url}`, req.body);
-    const resp = await fetch(url, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify(req.body ?? {}),
-      signal: AbortSignal.timeout(12000)
+    const { query } = await import('../lib/db');
+    const { unitId } = req.params;
+    const {
+      ipAddress,
+      port,
+      description,
+      gpsOverride,
+      nickname,
+    } = req.body;
+
+    console.log(`📝 Replacing settings for unit ${unitId}`, req.body);
+
+    const result = await query(
+      `INSERT INTO unit_settings (
+        unit_id, ip_address, port, description,
+        gps_enabled, gps_latitude, gps_longitude, gps_description,
+        nickname, last_updated
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
+      ON CONFLICT (unit_id) DO UPDATE SET
+        ip_address = $2,
+        port = $3,
+        description = $4,
+        gps_enabled = $5,
+        gps_latitude = $6,
+        gps_longitude = $7,
+        gps_description = $8,
+        nickname = $9,
+        last_updated = NOW()
+      RETURNING *`,
+      [
+        unitId,
+        ipAddress || null,
+        port || null,
+        description || null,
+        gpsOverride?.enabled || false,
+        gpsOverride?.latitude || null,
+        gpsOverride?.longitude || null,
+        gpsOverride?.description || null,
+        nickname || null,
+      ]
+    );
+
+    const row = result.rows[0];
+    res.json({
+      unitId: row.unit_id,
+      ipAddress: row.ip_address,
+      port: row.port,
+      description: row.description,
+      gpsOverride: row.gps_enabled ? {
+        enabled: true,
+        latitude: parseFloat(row.gps_latitude),
+        longitude: parseFloat(row.gps_longitude),
+        description: row.gps_description,
+      } : { enabled: false },
+      nickname: row.nickname,
+      lastUpdated: row.last_updated,
     });
-
-    const contentType = resp.headers.get('content-type') || '';
-    const payload = contentType.includes('application/json') ? await resp.json().catch(() => ({})) : await resp.text();
-
-    if (!resp.ok) {
-      console.warn(`[external-settings] PUT failed ${resp.status}: ${resp.statusText} -> ${url}`, payload);
-      return res.status(resp.status).send(typeof payload === 'string' ? payload : { error: 'Upstream error', details: payload });
-    }
-
-    res.json(payload);
-  } catch (err) {
-    console.error(`[external-settings] PUT error -> ${url}`, err);
-    // Network failure fallback hosts
-    const fallbacks = ['http://localhost:3000/settings', 'http://127.0.0.1:3000/settings'];
-    for (const fb of fallbacks) {
-      try {
-        const fbUrl = `${fb}/${encodeURIComponent(req.params.unitId)}`;
-        console.log(`[external-settings] PUT fallback trying -> ${fbUrl}`);
-        const resp = await fetch(fbUrl, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify(req.body ?? {}),
-          signal: AbortSignal.timeout(10000)
-        });
-        if (!resp.ok) continue;
-        const payload = await resp.json().catch(() => ({}));
-        return res.json(payload);
-      } catch {}
-    }
-    res.status(502).json({ error: "Failed to replace unit settings", details: err instanceof Error ? err.message : String(err) });
+  } catch (error) {
+    console.error('❌ Failed to save unit settings:', error);
+    res.status(500).json({ error: 'Failed to save settings' });
   }
 };
 

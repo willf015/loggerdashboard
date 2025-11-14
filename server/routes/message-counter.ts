@@ -1,14 +1,13 @@
 import { RequestHandler } from 'express';
 
-interface CounterUpdate {
+interface MessageTimeUpdate {
   unitId: string;
-  count: number;
+  messageTime: string;
   timestamp: number;
-  messageTime?: string;
 }
 
-// In-memory storage for unit counts
-const unitCounts = new Map<string, { count: number; lastUpdate: number; messageTime?: string }>();
+// In-memory storage for unit last message times (persists across requests, cleared on server restart)
+const unitMessageTimes = new Map<string, { messageTime: string; lastUpdate: number }>();
 
 // Connected WebSocket clients (to be populated by main server)
 let wsClients: any[] = [];
@@ -19,55 +18,54 @@ export const setWebSocketClients = (clients: any[]) => {
 
 export const receiveCounterUpdate: RequestHandler = async (req, res) => {
   try {
-    const { unitId, count, timestamp, messageTime } = req.body as CounterUpdate;
+    const { unitId, messageTime, timestamp } = req.body as MessageTimeUpdate;
 
-    if (!unitId || count === undefined) {
-      return res.status(400).json({ error: 'Missing unitId or count' });
+    if (!unitId || !messageTime) {
+      console.warn(`⚠️ Missing unitId or messageTime in request body:`, req.body);
+      return res.status(400).json({ error: 'Missing unitId or messageTime' });
     }
 
     // Store the update
-    unitCounts.set(unitId, {
-      count,
-      lastUpdate: timestamp,
+    unitMessageTimes.set(unitId, {
       messageTime,
+      lastUpdate: timestamp || Date.now(),
     });
 
-    // Log update with messageTime for debugging
-    console.log(`📊 Counter update: ${unitId} = ${count}, messageTime: ${messageTime}`);
+    // Log unit update with current map size
+    console.log(`✅ Unit ${unitId}: last message at ${messageTime} (total units: ${unitMessageTimes.size})`);
 
     // Broadcast to any connected WebSocket clients
-    broadcastCounterUpdate({
+    broadcastMessageTimeUpdate({
       unitId,
-      count,
-      timestamp,
       messageTime,
+      timestamp: timestamp || Date.now(),
     });
 
-    res.json({ success: true, received: { unitId, count }, messageTime });
+    res.json({ success: true, received: { unitId, messageTime, stored: true, totalUnits: unitMessageTimes.size } });
   } catch (error) {
-    console.error('Error receiving counter update:', error);
-    res.status(500).json({ error: 'Failed to process counter update' });
+    console.error('❌ Error processing message time update:', error);
+    res.status(500).json({ error: 'Failed to process message time update' });
   }
 };
 
 export const getCounters: RequestHandler = async (req, res) => {
   try {
     const counters: Record<string, any> = {};
-    unitCounts.forEach((value, key) => {
+    unitMessageTimes.forEach((value, key) => {
       counters[key] = value;
     });
 
-    // Log first counter for debugging
-    const firstUnitId = Array.from(unitCounts.keys())[0];
+    // Log first unit for debugging
+    const firstUnitId = Array.from(unitMessageTimes.keys())[0];
     if (firstUnitId) {
-      const firstCounter = unitCounts.get(firstUnitId);
-      console.log(`📊 GetCounters response: ${firstUnitId} = ${firstCounter?.count}, messageTime: ${firstCounter?.messageTime}`);
+      const firstUnit = unitMessageTimes.get(firstUnitId);
+      console.log(`📊 GetCounters response: ${firstUnitId} = ${firstUnit?.messageTime}`);
     }
 
     res.json({
       timestamp: Date.now(),
       counters,
-      totalUnits: unitCounts.size,
+      totalUnits: unitMessageTimes.size,
     });
   } catch (error) {
     console.error('Error getting counters:', error);
@@ -83,38 +81,38 @@ export const resetCounter: RequestHandler = async (req, res) => {
       return res.status(400).json({ error: 'Missing unitId' });
     }
 
-    unitCounts.delete(unitId);
-    console.log(`🔄 Reset counter for unit: ${unitId}`);
+    unitMessageTimes.delete(unitId);
+    console.log(`🔄 Reset message time for unit: ${unitId}`);
 
-    res.json({ success: true, message: `Counter reset for ${unitId}` });
+    res.json({ success: true, message: `Message time reset for ${unitId}` });
   } catch (error) {
-    console.error('Error resetting counter:', error);
-    res.status(500).json({ error: 'Failed to reset counter' });
+    console.error('Error resetting message time:', error);
+    res.status(500).json({ error: 'Failed to reset message time' });
   }
 };
 
 export const resetAllCounters: RequestHandler = async (req, res) => {
   try {
-    const count = unitCounts.size;
-    unitCounts.clear();
-    console.log(`🔄 Reset all ${count} counters`);
+    const count = unitMessageTimes.size;
+    unitMessageTimes.clear();
+    console.log(`🔄 Reset all ${count} message times`);
 
-    res.json({ success: true, message: `All counters reset (${count} units)` });
+    res.json({ success: true, message: `All message times reset (${count} units)` });
   } catch (error) {
-    console.error('Error resetting all counters:', error);
-    res.status(500).json({ error: 'Failed to reset counters' });
+    console.error('Error resetting all message times:', error);
+    res.status(500).json({ error: 'Failed to reset message times' });
   }
 };
 
-function broadcastCounterUpdate(update: CounterUpdate) {
+function broadcastMessageTimeUpdate(update: MessageTimeUpdate) {
   if (!wsClients || wsClients.length === 0) {
     return;
   }
 
   wsClients.forEach((client) => {
     try {
-      client.emit('message-counter-update', {
-        type: 'counter-update',
+      client.emit('message-time-update', {
+        type: 'message-time-update',
         data: update,
         timestamp: Date.now(),
       });

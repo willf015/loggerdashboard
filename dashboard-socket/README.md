@@ -37,7 +37,7 @@ RABBITMQ_QUEUE=messages
 DASHBOARD_URL=http://tide-dashboard:8080
 
 # Service Port
-PORT=3002
+PORT=7500
 ```
 
 ### Environment Variables
@@ -47,7 +47,7 @@ PORT=3002
 | `RABBITMQ_URL` | `amqp://meshtastic:meshtastic@10.10.0.10:1883` | RabbitMQ AMQP connection URL |
 | `RABBITMQ_QUEUE` | `messages` | Queue name to consume from |
 | `DASHBOARD_URL` | `http://localhost:8080` | Dashboard server URL |
-| `PORT` | `3002` | Health check server port |
+| `PORT` | `7500` | Health check server port |
 
 ## Message Format
 
@@ -233,7 +233,7 @@ The service logs important events:
 
 2. **Check health status**:
    ```bash
-   curl http://localhost:3002/health
+   curl http://localhost:7500/health
    ```
 
 3. **Verify dashboard-socket can reach dashboard**:

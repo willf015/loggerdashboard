@@ -1,6 +1,6 @@
 {
-  "command": "npm run dev",
-  "serverUrl": "http://localhost:8080",
+  "command": "docker compose up",
+  "serverUrl": "http://localhost:8081",
   "authenticateProxy": false,
   "commitMode": "commits"
 }

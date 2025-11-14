@@ -2,9 +2,8 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 
 export interface UnitCounter {
   unitId: string;
-  count: number;
+  messageTime: string;
   lastUpdate: number;
-  messageTime?: string;
 }
 
 export interface UseMessageCounterReturn {
@@ -52,18 +51,17 @@ export function useMessageCounter(enabled: boolean = true): UseMessageCounterRet
       const newCounters = new Map<string, UnitCounter>();
 
       if (data.counters) {
-        Object.entries(data.counters).forEach(([unitId, counterData]: [string, any]) => {
+        Object.entries(data.counters).forEach(([unitId, unitData]: [string, any]) => {
           // Normalize messageTime to ensure it has Z suffix
-          let messageTime = counterData.messageTime;
+          let messageTime = unitData.messageTime;
           if (messageTime && !messageTime.endsWith('Z') && messageTime.includes('T')) {
             messageTime = messageTime + 'Z';
           }
 
           newCounters.set(unitId, {
             unitId,
-            count: counterData.count || 0,
-            lastUpdate: counterData.lastUpdate || Date.now(),
             messageTime,
+            lastUpdate: unitData.lastUpdate || Date.now(),
           });
         });
       }
@@ -76,7 +74,7 @@ export function useMessageCounter(enabled: boolean = true): UseMessageCounterRet
       if (!hasChanges) {
         for (const [unitId, counter] of newCounters.entries()) {
           const oldCounter = previousCounters.get(unitId);
-          if (!oldCounter || counter.messageTime !== oldCounter.messageTime || counter.count !== oldCounter.count) {
+          if (!oldCounter || counter.messageTime !== oldCounter.messageTime) {
             hasChanges = true;
             break;
           }

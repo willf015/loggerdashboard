@@ -2,7 +2,6 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
-import { getExternalLogs, clearExternalLogs, checkExternalServerHealth } from "./routes/external-logs";
 import { getSystemConfig, updateSystemConfig } from "./routes/system-config";
 import { getUnitConnection, updateUnitConnection, testUnitConnection } from "./routes/unit-connection";
 import { checkEmailAlerts, testEmailAlert } from "./routes/email-alerts";
@@ -11,7 +10,7 @@ import { oauthLogin, getOAuthTokenInfo, refreshOAuthToken } from "./routes/oauth
 import { authMiddleware } from "./auth/middleware";
 import { initializeDefaultUser } from "./auth/users";
 import { getAllExternalSettings, getUnitExternalSettings, patchUnitExternalSettings, putUnitExternalSettings, downloadExternalSettings, checkExternalSettingsHealth } from "./routes/external-settings";
-import { getUnitPingStatus, runUnitPingNow } from './routes/pinger';
+import { getUnitPingStatus, runUnitPingNow, getVpnOnlineStatus } from './routes/pinger';
 import { startPinger } from './services/pinger';
 // Admin routes
 import { submitAccountRequest, listAccountRequests, updateAccountRequestStatus, createUserAdmin, getUsersAdmin, updateUserAllowedUnits } from './routes/admin';
@@ -60,29 +59,37 @@ import {
   resetCounter,
   resetAllCounters,
 } from './routes/message-counter';
+// Unit Settings routes
+import {
+  initializeUnitSettingsTable,
+  getAllUnitSettings,
+  getUnitSettings,
+  patchUnitSettings,
+  putUnitSettings,
+  deleteUnitSettings,
+} from './routes/unit-settings';
 
 export function createServer() {
-  // Fix OAuth scope issue by removing problematic scope
-  if (process.env.OAUTH_SCOPE === 'read,write,admin') {
-    delete process.env.OAUTH_SCOPE;
-    console.log("🔧 OAuth scope corrected - using default scope");
-  }
-
-  console.log("🚀 Creating Express server...");
   const app = express();
 
   // Initialize default user
   initializeDefaultUser();
 
+  // Initialize database tables
+  initializeUnitSettingsTable();
+
   // Middleware
   app.use(cors());
+
   app.use(cookieParser());
   app.use(express.json({ limit: '5mb' }));
   app.use(express.urlencoded({ extended: true, limit: '5mb' }));
 
-  // Add logging middleware
+  // Add logging middleware for message-counter only
   app.use((req, res, next) => {
-    console.log(`📊 ${req.method} ${req.url} - ${new Date().toISOString()}`);
+    if (req.url.includes('message-counter')) {
+      console.log(`🔵 ${req.method} ${req.url}`);
+    }
     next();
   });
 
@@ -135,11 +142,6 @@ export function createServer() {
   app.post('/api/role-page-permissions/revoke', authMiddleware, revokePageFromRole);
   app.put('/api/role-page-permissions', authMiddleware, updateRolePagePermissions);
 
-  // External logs proxy (public - for dashboard display)
-  app.get("/api/external-logs", getExternalLogs);
-  app.post("/api/external-logs/clear", authMiddleware, clearExternalLogs);
-  app.get("/api/external-logs/health", checkExternalServerHealth);
-
   // System configuration proxy routes (protected)
   app.get("/api/system-config/:endpoint", authMiddleware, getSystemConfig);
   app.post("/api/system-config/:endpoint", authMiddleware, updateSystemConfig);
@@ -153,18 +155,28 @@ export function createServer() {
   app.get("/api/email-alerts/check", authMiddleware, checkEmailAlerts);
   app.post("/api/email-alerts/test", authMiddleware, testEmailAlert);
 
-  // External settings proxy (protected)
-  app.get("/api/external-settings", authMiddleware, getAllExternalSettings);
-  app.get("/api/external-settings/download", authMiddleware, downloadExternalSettings);
+  // External settings proxy (public for GET, protected for mutations)
+  app.get("/api/external-settings", getAllExternalSettings);
+  app.get("/api/external-settings/download", downloadExternalSettings);
   // Public health endpoint for external settings
   app.get("/api/external-settings/health", checkExternalSettingsHealth);
-  app.get("/api/external-settings/:unitId", authMiddleware, getUnitExternalSettings);
+  app.get("/api/external-settings/:unitId", getUnitExternalSettings);
   app.patch("/api/external-settings/:unitId", authMiddleware, patchUnitExternalSettings);
   app.put("/api/external-settings/:unitId", authMiddleware, putUnitExternalSettings);
+
+  // Unit settings (database-backed)
+  app.get("/api/unit-settings", getAllUnitSettings);
+  app.get("/api/unit-settings/:unitId", getUnitSettings);
+  app.patch("/api/unit-settings/:unitId", patchUnitSettings);
+  app.put("/api/unit-settings/:unitId", putUnitSettings);
+  app.delete("/api/unit-settings/:unitId", deleteUnitSettings);
 
   // Unit IP ping status endpoints (protected)
   app.get('/api/unit-ping/status', getUnitPingStatus);
   app.post('/api/unit-ping/run', authMiddleware, runUnitPingNow);
+
+  // VPN online status endpoint
+  app.get('/api/vpn/online', getVpnOnlineStatus);
 
   // Meshtastic network endpoints (public health check, protected for other operations)
   app.get('/api/meshtastic/health', checkMeshtasticHealth);
@@ -186,11 +198,10 @@ export function createServer() {
   app.get('/api/aggregator/source/:sourceId/nodes', getSourceNodes);
   app.get('/api/aggregator/source/:sourceId/messages', getSourceMessages);
 
-  // Unit kits proxy endpoint (protected)
-  app.get('/api/unit-kits', authMiddleware, getUnitKits);
+  // Unit kits proxy endpoint (public)
+  app.get('/api/unit-kits', getUnitKits);
 
   // Unit REST API proxy endpoints (protected)
-  app.get('/api/unit-settings', authMiddleware, getUnitSettings);
   app.get('/api/unit-rate-limits', authMiddleware, getUnitRateLimits);
   app.get('/api/unit-rest-api-config', authMiddleware, getUnitRestApiConfig);
   app.get('/api/unit-kit-pins', authMiddleware, getKitPins);

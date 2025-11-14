@@ -224,11 +224,11 @@ interface UnitCardProps {
   onUnitClick?: (unitId: string) => void;
   hasActiveAlert?: boolean;
   alertAge?: number | null;
-  pingStatuses?: Record<string, { status: 'online' | 'offline' | 'unknown'; lastChecked: string | null; latencyMs?: number | null }>;
+  vpnStatuses?: Record<string, string>;
   nickname?: string | null;
 }
 
-function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnitClick, hasActiveAlert = false, alertAge, pingStatuses, nickname }: UnitCardProps) {
+function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnitClick, hasActiveAlert = false, alertAge, vpnStatuses, nickname }: UnitCardProps) {
   // Calculate time difference for status colors only
   const timeDiffMs = Date.now() - new Date(unit.lastServerTime).getTime();
 
@@ -376,14 +376,14 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
                 </span>
               </div>
 
-              {/* Status dot (IP connectivity if available, else geofence/activity) */}
+              {/* Status dot (VPN online status, else geofence/activity) */}
               {(() => {
-                const ps = pingStatuses?.[unit.id];
+                const isVpnOnline = vpnStatuses?.[unit.id] !== undefined;
                 let cls = 'bg-red-500';
-                let title = 'IP unreachable';
-                if (ps?.status === 'online') {
+                let title = 'Offline';
+                if (isVpnOnline) {
                   cls = 'bg-green-500';
-                  title = `IP reachable${ps.latencyMs ? ` (${ps.latencyMs}ms)` : ''}`;
+                  title = 'Online on VPN';
                 } else if (geofenceStatus === 'outside') {
                   cls = 'bg-orange-500';
                   title = 'Outside Geofence';
@@ -573,12 +573,12 @@ function UnitCard({ unit, group, dashboardConfig, logs, isCompressedView, onUnit
             {/* Smaller status dot (orange if geofence breached) */}
             <div className="flex items-center space-x-1">
               {(() => {
-                const ps = pingStatuses?.[unit.id];
+                const isVpnOnline = vpnStatuses?.[unit.id] !== undefined;
                 let cls = 'bg-red-500';
-                let title = 'IP unreachable';
-                if (ps?.status === 'online') {
+                let title = 'Offline';
+                if (isVpnOnline) {
                   cls = 'bg-green-500';
-                  title = `IP reachable${ps.latencyMs ? ` (${ps.latencyMs}ms)` : ''}`;
+                  title = 'Online on VPN';
                 } else if (geofenceStatus === 'outside') {
                   cls = 'bg-orange-500';
                   title = 'Outside Geofence';
@@ -727,11 +727,11 @@ interface UnitSectionProps {
     hasActiveAlert: (unitId: string) => boolean;
     getAlertAge: (unitId: string) => number | null;
   };
-  pingStatuses?: Record<string, { status: 'online' | 'offline' | 'unknown'; lastChecked: string | null; latencyMs?: number | null }>;
+  vpnStatuses?: Record<string, string>;
   nicknamesMap?: Record<string, string>;
 }
 
-const UnitSection = React.memo(function UnitSection({ group, units, dashboardConfig, logs, isCompressedView, mobileGridCols, onUnitClick, messageAlerts, pingStatuses, nicknamesMap }: UnitSectionProps) {
+const UnitSection = React.memo(function UnitSection({ group, units, dashboardConfig, logs, isCompressedView, mobileGridCols, onUnitClick, messageAlerts, vpnStatuses, nicknamesMap }: UnitSectionProps) {
   if (units.length === 0 || !group.enabled) return null;
 
   // Grid classes for different views
@@ -791,7 +791,7 @@ const UnitSection = React.memo(function UnitSection({ group, units, dashboardCon
                 onUnitClick={onUnitClick}
                 hasActiveAlert={messageAlerts.hasActiveAlert(unit.id)}
                 alertAge={messageAlerts.getAlertAge(unit.id)}
-                pingStatuses={pingStatuses}
+                vpnStatuses={vpnStatuses}
                 nickname={nicknamesMap ? (nicknamesMap[unit.id] ?? null) : null}
               />
             ))}
@@ -817,21 +817,18 @@ export default function DashboardContent({
   const { isConnected } = useExternalSettingsHealth();
   const [nicknamesMap, setNicknamesMap] = useState<Record<string, string>>({});
 
-  // Poll IP ping statuses
-  const [pingStatuses, setPingStatuses] = useState<Record<string, { status: 'online' | 'offline' | 'unknown'; lastChecked: string | null; latencyMs?: number | null }>>({});
+  // Poll VPN online statuses via API proxy
+  const [vpnStatuses, setVpnStatuses] = useState<Record<string, string>>({});
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
       try {
-        const resp = await authenticatedGet('/api/unit-ping/status', { headers: { 'X-Silent': '1' } });
+        const resp = await fetch('/api/vpn/online');
         if (!resp.ok) return;
         const data = await resp.json();
         if (!cancelled && data && typeof data === 'object') {
-          const simplified: Record<string, { status: 'online' | 'offline' | 'unknown'; lastChecked: string | null; latencyMs?: number | null }> = {};
-          Object.entries<any>(data).forEach(([id, v]) => {
-            simplified[id] = { status: v.status, lastChecked: v.lastChecked || null, latencyMs: v.latencyMs ?? null };
-          });
-          setPingStatuses(simplified);
+          // The response is { "unit-id": "timestamp", ... }
+          setVpnStatuses(data as Record<string, string>);
         }
       } catch {}
     };
@@ -845,14 +842,10 @@ export default function DashboardContent({
     if (pingRefreshSignal == null) return;
     (async () => {
       try {
-        const resp = await authenticatedGet('/api/unit-ping/status', { headers: { 'X-Silent': '1' } });
+        const resp = await fetch('/api/vpn/online');
         if (!resp.ok) return;
         const data = await resp.json();
-        const simplified: Record<string, { status: 'online' | 'offline' | 'unknown'; lastChecked: string | null; latencyMs?: number | null }> = {};
-        Object.entries<any>(data).forEach(([id, v]) => {
-          simplified[id] = { status: v.status, lastChecked: v.lastChecked || null, latencyMs: v.latencyMs ?? null };
-        });
-        setPingStatuses(simplified);
+        setVpnStatuses(data as Record<string, string>);
       } catch {}
     })();
   }, [pingRefreshSignal]);
@@ -940,40 +933,30 @@ export default function DashboardContent({
     })();
   }, [isConnected]);
 
-  // Group units dynamically based on configuration
-  const allUnits = Array.from(reportedUnits.values());
+  // Merge units from reported messages and VPN online status
+  const allUnits = (() => {
+    const unitMap = new Map<string, UnitStatus>(reportedUnits);
 
-  // Create unit groups based on configuration
-  const unitGroups = dashboardConfig.unitGroups.map(groupConfig => {
-    const unitsInGroup = allUnits.filter(unit =>
-      getUnitGroup(unit.id, [groupConfig]) !== null
-    );
+    // Add VPN-only units (units online on VPN but haven't sent messages)
+    Object.entries(vpnStatuses).forEach(([vpnUnitId, vpnTimestamp]) => {
+      if (!unitMap.has(vpnUnitId)) {
+        // Create minimal UnitStatus for VPN-only units, using the VPN timestamp
+        unitMap.set(vpnUnitId, {
+          id: vpnUnitId,
+          lastMessageTime: vpnTimestamp,
+          lastServerTime: vpnTimestamp,
+          messageCount: 0,
+          lastMessageType: 'unknown',
+          type: 'drifter'
+        });
+      }
+    });
 
-    return {
-      config: groupConfig,
-      units: unitsInGroup
-    };
-  });
+    return Array.from(unitMap.values());
+  })();
 
-  // Reorder groups to show Buoys first, then Shore Stations, then Drifters at the bottom
-  const preferredOrder: Record<string, number> = { 'buoys': 0, 'shore-stations': 1, 'drifters': 2 };
-  unitGroups.sort((a, b) => {
-    const aOrder = preferredOrder[a.config.id] ?? 99;
-    const bOrder = preferredOrder[b.config.id] ?? 99;
-    return aOrder - bOrder;
-  });
-
-  // Find ungrouped units (units that don't match any group pattern)
-  const groupedUnitIds = new Set();
-  unitGroups.forEach(group => {
-    group.units.forEach(unit => groupedUnitIds.add(unit.id));
-  });
-  const ungroupedUnits = allUnits.filter(unit => !groupedUnitIds.has(unit.id));
-
-  // Get units that are outside their geofence
-  const unitsOutsideGeofence = allUnits.filter(unit => {
-    return checkGeofenceStatus(unit.id, logs) === 'outside';
-  });
+  // Note: Geofence check disabled since we don't have logs with GPS data
+  const unitsOutsideGeofence: UnitStatus[] = [];
 
   return (
     <>
@@ -1058,62 +1041,39 @@ export default function DashboardContent({
         </div>
       )}
 
-      {/* Dynamic Equipment Status Sections */}
-      {reportedUnits.size > 0 && (
-        <div className="space-y-6">
-          {unitGroups
-            .filter(group => group.config.enabled && group.units.length > 0)
-            .map(group => (
-              <UnitSection
-                key={group.config.id}
-                group={group.config}
-                units={group.units}
-                dashboardConfig={dashboardConfig}
-                logs={logs}
-                isCompressedView={isCompressedView}
-                mobileGridCols={mobileGridCols}
-                onUnitClick={onUnitClick}
-                messageAlerts={messageAlerts}
-                pingStatuses={pingStatuses}
-                nicknamesMap={nicknamesMap}
-              />
-            ))}
-
-          {/* Ungrouped Units Section */}
-          {ungroupedUnits.length > 0 && (
-            <UnitSection
-              group={{
-                id: 'ungrouped',
-                name: 'Other Units',
-                enabled: true,
-                unitPatterns: ['*'],
-                colors: {
-                  background: 'bg-gray-50/50 dark:bg-gray-900/20',
-                  border: '#6b7280',
-                  indicator: 'bg-gray-500',
-                  text: 'text-slate-600 dark:text-slate-300',
-                },
-                icon: {
-                  letter: '?',
-                  backgroundColor: '#6b7280',
-                },
-                fadeColors: {
-                  startColor: '#6b7280',
-                  endColor: '#9ca3af',
-                },
-              }}
-              units={ungroupedUnits}
-              dashboardConfig={dashboardConfig}
-              logs={logs}
-              isCompressedView={isCompressedView}
-              mobileGridCols={mobileGridCols}
-              onUnitClick={onUnitClick}
-              messageAlerts={messageAlerts}
-              pingStatuses={pingStatuses}
-              nicknamesMap={nicknamesMap}
-            />
-          )}
-        </div>
+      {/* All Units */}
+      {(reportedUnits.size > 0 || Object.keys(vpnStatuses).length > 0) && (
+        <UnitSection
+          group={{
+            id: 'all-units',
+            name: 'Units',
+            enabled: true,
+            unitPatterns: ['*'],
+            colors: {
+              background: 'bg-white/50 dark:bg-slate-800/50',
+              border: '#0284c7',
+              indicator: 'bg-blue-500',
+              text: 'text-slate-700 dark:text-slate-300',
+            },
+            icon: {
+              letter: '⚙',
+              backgroundColor: '#0284c7',
+            },
+            fadeColors: {
+              startColor: '#0284c7',
+              endColor: '#0ea5e9',
+            },
+          }}
+          units={allUnits}
+          dashboardConfig={dashboardConfig}
+          logs={logs}
+          isCompressedView={isCompressedView}
+          mobileGridCols={mobileGridCols}
+          onUnitClick={onUnitClick}
+          messageAlerts={messageAlerts}
+          vpnStatuses={vpnStatuses}
+          nicknamesMap={nicknamesMap}
+        />
       )}
 
       {/* Summary when no equipment units */}

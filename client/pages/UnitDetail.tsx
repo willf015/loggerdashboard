@@ -653,7 +653,7 @@ export default function UnitDetail() {
     setHasFetchedKits(true);
     try {
       const port = unitIPConfig.port || 8000;
-      const response = await authenticatedGet(
+      const response = await fetch(
         `/api/unit-kits?ip=${encodeURIComponent(unitIPConfig.ipAddress)}&port=${encodeURIComponent(port)}`
       );
 

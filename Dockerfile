@@ -11,13 +11,12 @@ WORKDIR /app
 #    adduser -S nextjs -u 1001
 
 # Copy package files
-COPY package*.json ./
-#COPY oauth-server/package*.json ./oauth-server/
+COPY package*.json pnpm-lock.yaml* ./
+COPY .npmrc* ./
 
-# Install all dependencies (including dev)
-RUN npm install --legacy-peer-deps
-#    cd oauth-server && \
-#    npm install
+# Install pnpm and all dependencies
+RUN npm install -g pnpm@10.14.0 && \
+    pnpm install --no-frozen-lockfile
 
 # Copy source code
 COPY . .

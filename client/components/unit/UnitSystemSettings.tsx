@@ -40,43 +40,11 @@ const getExternalSettingsOverrideBase = (): string | null => {
 };
 
 const settingsFetch = async (path: string, options: RequestInit = {}): Promise<Response> => {
-  const candidates: string[] = [];
-  const override = getExternalSettingsOverrideBase();
-  // Prefer proxy (env-controlled) first
-  candidates.push('/api/external-settings');
-  // Then override if present and not stale
-  if (override && !override.includes('10.10.0.31')) candidates.push(override);
-  // Local dev fallbacks (browser direct)
-  if (typeof window !== 'undefined') {
-    candidates.push('http://localhost:3000/settings', 'http://127.0.0.1:3000/settings');
-  }
-  // Ensure uniqueness
-  const seen = new Set<string>();
-  const bases = candidates.filter(b => { if (seen.has(b)) return false; seen.add(b); return true; });
-
-  let lastResp: Response | null = null;
-  for (const base of bases) {
-    try {
-      if (base.startsWith('http')) {
-        const headers: Record<string, string> = { 'Accept': 'application/json', 'Content-Type': 'application/json', ...(options.headers as Record<string, string> || {}) };
-        const resp = await fetch(base + path, { ...options, headers, credentials: 'omit' });
-        if (resp.ok) return resp;
-        lastResp = resp;
-      } else {
-        // Proxy
-        const resp = await authenticatedFetch(base + path, options);
-        if (resp.ok) return resp;
-        lastResp = resp;
-      }
-    } catch (e) {
-      // Try next candidate
-      continue;
-    }
-  }
-  return lastResp as Response;
+  // Use the new database-backed unit-settings endpoint
+  return authenticatedFetch('/api/unit-settings' + path, options);
 };
 
-interface UnitGPSOverride {
+export interface UnitGPSOverride {
   unitId: string;
   enabled: boolean;
   latitude: number;
@@ -99,7 +67,7 @@ interface UnitNickname {
   lastUpdated: string;
 }
 
-interface UnitGeofence {
+export interface UnitGeofence {
   unitId: string;
   enabled: boolean;
   centerLatitude: number;
@@ -109,7 +77,7 @@ interface UnitGeofence {
   lastUpdated: string;
 }
 
-interface UnitIcon {
+export interface UnitIcon {
   unitId: string;
   iconDataUrl: string;
   fileName: string;
@@ -281,24 +249,27 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
           const unitOverride = overrides.find(override => override.unitId === unitId);
           if (unitOverride) {
             setGpsOverride(unitOverride);
-            setLatitude(unitOverride.latitude.toString());
-            setLongitude(unitOverride.longitude.toString());
+            if (unitOverride.latitude != null) {
+              setLatitude(unitOverride.latitude.toString());
+            }
+            if (unitOverride.longitude != null) {
+              setLongitude(unitOverride.longitude.toString());
+            }
             setEnabled(unitOverride.enabled);
           }
         }
 
         // Sync IP config from server -> local, then load
-        if (serverSettings && serverSettings.ipConfig) {
-          const s = serverSettings.ipConfig as UnitIPConfig;
+        if (serverSettings && serverSettings.ipAddress) {
           const savedIPConfigs = localStorage.getItem('unitIPConfigs');
           let ipConfigs: UnitIPConfig[] = savedIPConfigs ? JSON.parse(savedIPConfigs) : [];
           ipConfigs = ipConfigs.filter(c => c.unitId !== unitId);
           ipConfigs.push({
             unitId,
-            ipAddress: String(s.ipAddress || ''),
-            port: String(s.port || ''),
-            description: s.description,
-            lastUpdated: s.lastUpdated || new Date().toISOString()
+            ipAddress: String(serverSettings.ipAddress || ''),
+            port: String(serverSettings.port || ''),
+            description: serverSettings.description,
+            lastUpdated: serverSettings.lastUpdated || new Date().toISOString()
           });
           localStorage.setItem('unitIPConfigs', JSON.stringify(ipConfigs));
         }
@@ -310,17 +281,25 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
             setIpConfig(unitIPConfig);
             setIpAddress(unitIPConfig.ipAddress);
             setPort(unitIPConfig.port);
-            // If server is missing ipConfig but we have a cached value, backfill it upstream so Ping uses the server copy
+            // If server is missing IP config but we have a cached value, backfill it upstream so Ping uses the server copy
             try {
-              if (serverSettings && !serverSettings.ipConfig && unitIPConfig.ipAddress && unitIPConfig.port) {
+              if (serverSettings && !serverSettings.ipAddress && unitIPConfig.ipAddress && unitIPConfig.port) {
                 let resp = await settingsFetch(`/${encodeURIComponent(unitId)}`, {
                   method: 'PATCH',
-                  body: JSON.stringify({ ipConfig: unitIPConfig })
+                  body: JSON.stringify({
+                    ipAddress: unitIPConfig.ipAddress,
+                    port: unitIPConfig.port,
+                    description: unitIPConfig.description
+                  })
                 });
                 if (!resp.ok) {
                   resp = await settingsFetch(`/${encodeURIComponent(unitId)}`, {
                     method: 'PUT',
-                    body: JSON.stringify({ ipConfig: unitIPConfig })
+                    body: JSON.stringify({
+                      ipAddress: unitIPConfig.ipAddress,
+                      port: unitIPConfig.port,
+                      description: unitIPConfig.description
+                    })
                   });
                 }
                 // Ignore response errors here; user can explicitly Save IP to retry
@@ -364,9 +343,15 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
           if (unitGeofence) {
             setGeofence(unitGeofence);
             setGeofenceEnabled(unitGeofence.enabled);
-            setCenterLatitude(unitGeofence.centerLatitude.toString());
-            setCenterLongitude(unitGeofence.centerLongitude.toString());
-            setRadiusYards(unitGeofence.radiusYards.toString());
+            if (unitGeofence.centerLatitude != null) {
+              setCenterLatitude(unitGeofence.centerLatitude.toString());
+            }
+            if (unitGeofence.centerLongitude != null) {
+              setCenterLongitude(unitGeofence.centerLongitude.toString());
+            }
+            if (unitGeofence.radiusYards != null) {
+              setRadiusYards(unitGeofence.radiusYards.toString());
+            }
           }
         }
 
@@ -461,12 +446,20 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
       // Persist to server
       let resp = await settingsFetch(`/${encodeURIComponent(unitId)}`, {
         method: 'PATCH',
-        body: JSON.stringify({ ipConfig: newIPConfig })
+        body: JSON.stringify({
+          ipAddress: newIPConfig.ipAddress,
+          port: newIPConfig.port,
+          description: newIPConfig.description
+        })
       });
       if (!resp.ok) {
         resp = await settingsFetch(`/${encodeURIComponent(unitId)}`, {
           method: 'PUT',
-          body: JSON.stringify({ ipConfig: newIPConfig })
+          body: JSON.stringify({
+            ipAddress: newIPConfig.ipAddress,
+            port: newIPConfig.port,
+            description: newIPConfig.description
+          })
         });
       }
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -787,12 +780,8 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
 
       // IP config
       if (ipAddress.trim() && port.trim()) {
-        payload.ipConfig = {
-          unitId,
-          ipAddress: ipAddress.trim(),
-          port: port.trim(),
-          lastUpdated: new Date().toISOString()
-        };
+        payload.ipAddress = ipAddress.trim();
+        payload.port = port.trim();
       }
 
       // Persist combined
@@ -840,11 +829,16 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
       }
 
       // IP config
-      if (payload.ipConfig) {
+      if (payload.ipAddress && payload.port) {
         const savedIPConfigs = localStorage.getItem('unitIPConfigs');
         let ipConfigs: UnitIPConfig[] = savedIPConfigs ? JSON.parse(savedIPConfigs) : [];
         ipConfigs = ipConfigs.filter(c => c.unitId !== unitId);
-        ipConfigs.push(payload.ipConfig);
+        ipConfigs.push({
+          unitId,
+          ipAddress: payload.ipAddress,
+          port: payload.port,
+          lastUpdated: new Date().toISOString()
+        });
         localStorage.setItem('unitIPConfigs', JSON.stringify(ipConfigs));
       }
 
@@ -1429,5 +1423,3 @@ export const getUnitIcon = (unitId: string): string | null => {
     return null;
   }
 };
-
-export type { UnitIPConfig, UnitGeofence, UnitIcon, UnitNickname };

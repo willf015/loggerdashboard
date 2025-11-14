@@ -42,8 +42,7 @@ export function useInfluxDBPolling({
       }
 
       setError(null);
-      const params = `timeRange=${encodeURIComponent(timeRange)}`;
-      const response = await fetch(`/api/influxdb/dashboard?${params}`, {
+      const response = await fetch(`/api/message-counter/counts`, {
         headers: { 'Accept': 'application/json' },
         credentials: 'same-origin',
         signal,
@@ -55,7 +54,19 @@ export function useInfluxDBPolling({
       }
 
       if (response.ok) {
-        const dashboardData = await response.json() as InfluxDBDashboardData;
+        const counterData = await response.json();
+
+        // Convert message-counter format to dashboard format
+        const units = Object.keys(counterData.counters || {});
+        const dashboardData: InfluxDBDashboardData = {
+          units,
+          messages: [],
+          gps: [],
+          sensors: [],
+          health: [],
+          timestamp: new Date().toISOString(),
+        };
+
         // Check one more time before updating state
         if (!signal.aborted) {
           setData(dashboardData);
@@ -64,7 +75,7 @@ export function useInfluxDBPolling({
         }
       } else {
         if (!signal.aborted) {
-          setError(`Failed to fetch dashboard data: ${response.status}`);
+          setError(`Failed to fetch message counter data: ${response.status}`);
           setLoading(false);
         }
       }
@@ -74,11 +85,11 @@ export function useInfluxDBPolling({
         return;
       }
       if (!signal.aborted) {
-        setError(err instanceof Error ? err.message : 'Failed to fetch dashboard data');
+        setError(err instanceof Error ? err.message : 'Failed to fetch message counter data');
         setLoading(false);
       }
     }
-  }, [timeRange]);
+  }, []);
 
   useEffect(() => {
     if (!enabled) {

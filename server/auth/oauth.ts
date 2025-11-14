@@ -172,7 +172,6 @@ export function createOAuthService(): OAuthService | null {
   const tokenEndpoint = process.env.OAUTH_TOKEN_ENDPOINT;
 
   if (!clientId || !clientSecret || !tokenEndpoint) {
-    console.warn('OAuth configuration missing. Set OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET, and OAUTH_TOKEN_ENDPOINT environment variables.');
     return null;
   }
 
