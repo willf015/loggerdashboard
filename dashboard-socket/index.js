@@ -135,29 +135,38 @@ class MessageCounter {
     try {
       // Extract unit ID from message
       const unitId = message.origin?.id || message.buoy_id || message.unit_id;
-      let messageTime = message.time || message.server_received_at || new Date().toISOString();
+
+      if (!unitId) {
+        return; // Skip messages without unit ID
+      }
+
+      // Extract messageTime only from message fields, don't default to current time
+      let messageTime = message.time || message.server_received_at;
 
       // Ensure timestamp ends with Z if it's ISO format without timezone
       if (messageTime && typeof messageTime === 'string' && !messageTime.endsWith('Z') && messageTime.includes('T')) {
         messageTime = messageTime + 'Z';
       }
 
-      if (!unitId) {
-        return; // Skip messages without unit ID
-      }
-
       // Initialize if first time seeing this unit
       if (!this.counters.has(unitId)) {
-        this.counters.set(unitId, { lastMessageTime: messageTime });
-        console.log(`📍 New unit discovered: ${unitId} at ${messageTime}`);
+        if (messageTime) {
+          this.counters.set(unitId, { lastMessageTime: messageTime });
+          console.log(`📍 New unit discovered: ${unitId} at ${messageTime}`);
+          this.broadcastUpdate(unitId, messageTime);
+        } else {
+          console.warn(`⚠️ New unit ${unitId} discovered but message has no time field`);
+          return;
+        }
+      } else if (messageTime) {
+        // Only update messageTime if the new message has a valid timestamp
+        const current = this.counters.get(unitId);
+        current.lastMessageTime = messageTime;
+        this.broadcastUpdate(unitId, messageTime);
+      } else {
+        // Message received but no timestamp - just acknowledge the activity
+        console.log(`���� Message from ${unitId} received (no timestamp in message)`);
       }
-
-      // Update lastMessageTime
-      const current = this.counters.get(unitId);
-      current.lastMessageTime = messageTime;
-
-      // Broadcast update with new messageTime
-      this.broadcastUpdate(unitId, messageTime);
     } catch (error) {
       console.error('❌ Error updating message time:', error.message);
     }

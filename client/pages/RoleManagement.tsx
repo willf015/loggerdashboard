@@ -4,6 +4,8 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useToast } from '@/hooks/use-toast';
+import { AppHeader } from '@/components/AppHeader';
+import { AppLayout } from '@/components/AppLayout';
 
 interface Feature {
   id: string;
@@ -155,13 +157,16 @@ export default function RoleManagement() {
   const roles = Object.keys(permissions).sort();
 
   return (
-    <div className="space-y-8 p-8">
-      <div>
-        <h1 className="text-3xl font-bold mb-2">Role Management</h1>
-        <p className="text-muted-foreground">
-          Manage which features are accessible to each user role.
-        </p>
-      </div>
+    <AppLayout>
+      <div className="bg-gradient-to-br from-slate-50 to-blue-50 dark:from-slate-900 dark:to-slate-800 flex-1 flex flex-col">
+      <AppHeader
+        title="Role Management"
+        subtitle="Manage which features are accessible to each user role"
+        backTo="/"
+        showBack={true}
+      />
+
+      <div className="space-y-8 p-8 pt-32 md:pt-20">
 
       {/* Permissions Table */}
       <Card className="overflow-hidden">
@@ -230,5 +235,7 @@ export default function RoleManagement() {
         </ul>
       </Card>
     </div>
+    </div>
+    </AppLayout>
   );
 }

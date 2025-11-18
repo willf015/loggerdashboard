@@ -39,7 +39,8 @@ function MapReady({ mapRef, pendingReplayRef }: any) {
   }, [map]);
   return null;
 }
-import { RefreshCw, Loader2, AlertCircle, ExternalLink, Waves, Wind, Wifi, WifiOff, Check, Eye } from 'lucide-react';
+import { RefreshCw, Loader2, AlertCircle, ExternalLink, Waves, Wind, Wifi, WifiOff, Check, Eye, Settings } from 'lucide-react';
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuItem, DropdownMenuCheckboxItem } from '@/components/ui/dropdown-menu';
 import { getUnitIcon } from '@/components/unit/UnitSystemSettings';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -135,18 +136,9 @@ const RECENT_LINK_WINDOW_MS = 3 * 60 * 60 * 1000; // 3 hours
 const isZeroCoord = (lat: number, lon: number) => Math.abs(Number(lat)) < 1e-9 && Math.abs(Number(lon)) < 1e-9;
 
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Settings } from 'lucide-react';
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuLabel,
-  DropdownMenuCheckboxItem,
-} from '@/components/ui/dropdown-menu';
+import { ArrowLeft } from 'lucide-react';
 
-export default function MapViewContent({ showBack = false }: { showBack?: boolean }) {
+export default function MapViewContent({ showBack = false, compactMode = false }: { showBack?: boolean; compactMode?: boolean }) {
   const { user } = useAuth();
   const { isDarkMode } = useDarkMode();
   const navigate = useNavigate();
@@ -1583,111 +1575,16 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
   }
 
   return (
-    <div className="space-y-4 md:space-y-3 overflow-x-hidden">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pt-2 pb-2 relative z-50">
-        <div className="flex items-center space-x-3">
-          {showBack && (
-            <Link to="/">
-              <Button variant="ghost" size="sm" className="flex items-center space-x-2">
-                <ArrowLeft className="w-4 h-4" />
-                <span>Back</span>
-              </Button>
-            </Link>
-          )}
-
-          <div className="hidden md:block">
-            <div className="flex items-center space-x-3">
-              <img
-                src="https://cdn.builder.io/api/v1/image/assets%2Fbe3fca700613434a8d4f3b2920dcd7a4%2F2ee936fe9bd1446b988f19a386a853f9?format=webp&width=800"
-                alt="CHS TIDE logo"
-                className="w-8 h-8 rounded-full ring-1 ring-slate-200 dark:ring-slate-700 object-cover"
-              />
-              <div>
-                <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">CHS TIDE</h1>
-                <p className="text-slate-600 dark:text-slate-400 mt-1">Real time monitoring of all units and LOS networking.</p>
-              </div>
-            </div>
-          </div>
-        </div>
-        
-        <div className="hidden md:flex items-center space-x-2">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="outline"
-                size="sm"
-                className="flex items-center space-x-2"
-              >
-                <Settings className="w-4 h-4" />
-                <span>Settings</span>
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56 z-[999]">
-              <DropdownMenuLabel>Map Options</DropdownMenuLabel>
-              <DropdownMenuSeparator />
-
-              <DropdownMenuItem onClick={() => { replayLatestHopsNow(); }}>
-                <RefreshCw className="w-4 h-4 mr-2" />
-                <span>Play Recent Hops</span>
-              </DropdownMenuItem>
-
-              <DropdownMenuSeparator />
-              <DropdownMenuLabel>Configuration</DropdownMenuLabel>
-
-              <DropdownMenuCheckboxItem
-                checked={satelliteView}
-                onCheckedChange={setSatelliteView}
-              >
-                <span>Satellite View</span>
-              </DropdownMenuCheckboxItem>
-
-              <DropdownMenuCheckboxItem
-                checked={darkModeMap}
-                onCheckedChange={setDarkModeMap}
-                disabled={satelliteView}
-              >
-                <span>Dark Mode Map</span>
-              </DropdownMenuCheckboxItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-
-          {lastUpdate && (
-            <div className="text-sm text-slate-600 dark:text-slate-400">
-              Updated: {lastUpdate.toLocaleTimeString()}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {error && (
-        <Alert variant="destructive">
-          <AlertCircle className="h-4 w-4" />
-          <AlertDescription>
-            <div className="space-y-2">
-              <div className="font-medium">GPS Data Service Unavailable</div>
-              <div>{error}</div>
-              <div className="text-sm mt-2">
-                <strong>To resolve this:</strong>
-                <ul className="list-disc list-inside mt-1 space-y-1">
-                  <li>Ensure the external log server is running and accessible</li>
-                  <li>Check network connectivity to the GPS data source</li>
-                  <li>Try refreshing the page</li>
-                </ul>
-              </div>
-            </div>
-          </AlertDescription>
-        </Alert>
-      )}
+    <div className={`${compactMode ? 'h-full flex flex-col' : 'space-y-4 md:space-y-3'} overflow-x-hidden`}>
 
       {/* Map */}
-      <Card className="border-0 shadow-none bg-transparent">
+      <Card className={`${compactMode ? 'flex-1' : ''} border-0 shadow-none bg-transparent`}>
         <CardHeader className="hidden p-0" />
-        <CardContent className="p-0">
-          <div className="h-[65vh] md:h-[calc(100vh-112px)] lg:h-[calc(100vh-96px)] w-full rounded-xl overflow-hidden ring-1 ring-slate-200 dark:ring-slate-700 relative flex">
+        <CardContent className={`${compactMode ? 'h-full flex flex-col' : ''} p-0`}>
+          <div className={`${compactMode ? 'flex-1' : 'h-[65vh] md:h-[calc(100vh-112px)] lg:h-[calc(100vh-96px)]'} w-full rounded-xl overflow-hidden ring-1 ring-slate-200 dark:ring-slate-700 relative flex group`}>
 
             {/* Left interactive panel (over map) */}
-            <Card className="hidden md:flex w-72 flex-shrink-0 flex-col h-full rounded-xl shadow-md ring-1 ring-slate-200 dark:ring-slate-700 bg-white/80 dark:bg-slate-900/70 backdrop-blur">
+            <Card className={`${compactMode ? 'hidden' : 'hidden md:flex'} w-72 flex-shrink-0 flex-col h-full rounded-xl shadow-md ring-1 ring-slate-200 dark:ring-slate-700 bg-white/80 dark:bg-slate-900/70 backdrop-blur`}>
               <Tabs defaultValue="units" className="flex flex-col h-full w-full">
                 <CardHeader className="p-3">
                   <TabsList className="w-full grid grid-cols-3 gap-2 bg-muted p-1 rounded-md">
@@ -2019,8 +1916,8 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
             </Card>
 
 
-            {unitsGPSData.length > 0 ? (
-              (viewMode === 'leaflet') ? (
+            <div className="flex-1 relative" style={{ zIndex: 0 }}>
+            {(viewMode === 'leaflet') ? (
                 <MapContainer
                   center={CHARLESTON_CENTER}
                   zoom={11}
@@ -2361,15 +2258,51 @@ export default function MapViewContent({ showBack = false }: { showBack?: boolea
                 <DeckMapViewLoader unitsGPSData={unitsGPSData} center={CHARLESTON_CENTER} />
                 </ErrorBoundary>
               )
-            ) : (
-              <div className="flex items-center justify-center h-full text-center">
-                <div>
-                  <div className="w-12 h-12 text-slate-300 mx-auto mb-3">🗺️</div>
-                  <p className="text-slate-500 dark:text-slate-400">No GPS data available</p>
-                  <p className="text-slate-400 dark:text-slate-500 text-sm">Units will appear here when GPS data is received</p>
-                </div>
-              </div>
-            )}
+            }
+            </div>
+
+            {/* Floating Map Settings Button */}
+            <div className="absolute bottom-6 right-6 z-40">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="default"
+                    size="lg"
+                    className="flex items-center space-x-2 shadow-lg hover:shadow-xl transition-shadow"
+                  >
+                    <Settings className="w-5 h-5" />
+                    <span>Map Settings</span>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56 z-[999]">
+                  <DropdownMenuLabel>Map Options</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+
+                  <DropdownMenuItem onClick={() => { replayLatestHopsNow(); }}>
+                    <RefreshCw className="w-4 h-4 mr-2" />
+                    <span>Play Recent Hops</span>
+                  </DropdownMenuItem>
+
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel>Configuration</DropdownMenuLabel>
+
+                  <DropdownMenuCheckboxItem
+                    checked={satelliteView}
+                    onCheckedChange={setSatelliteView}
+                  >
+                    <span>Satellite View</span>
+                  </DropdownMenuCheckboxItem>
+
+                  <DropdownMenuCheckboxItem
+                    checked={darkModeMap}
+                    onCheckedChange={setDarkModeMap}
+                    disabled={satelliteView}
+                  >
+                    <span>Dark Mode Map</span>
+                  </DropdownMenuCheckboxItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           </div>
         </CardContent>
       </Card>

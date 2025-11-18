@@ -1,14 +1,16 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertCircle, Database, RefreshCw, Settings, Cog, Map as MapIcon, Moon, Sun, X, FileText, Grid3X3, Grid2X2, Link as LinkIcon, Radio, Network, Lock } from "lucide-react";
+import { AlertCircle, Database, RefreshCw, Settings, Cog, Map as MapIcon, Moon, Sun, X, FileText, Grid3X3, Network, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import MenuButton from '@/components/ui/MenuButton';
+import { GlobalSearch } from '@/components/ui/GlobalSearch';
 import { useDarkModeContext } from '@/contexts/DarkModeContext';
 import { UserMenu } from '@/components/auth/UserMenu';
 import { authenticatedPost } from '@/lib/api';
 import SystemConfigContent from '@/components/views/SystemConfigContent';
 import DashboardContent from '@/components/views/DashboardContent';
+import MapViewContent from '@/components/views/MapViewContent';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { DashboardConfig, DEFAULT_DASHBOARD_CONFIG } from '@/types/dashboard-config';
@@ -141,8 +143,6 @@ export default function Index() {
 
   const { user } = useAuth();
   const isAdmin = user?.username === 'tide' || user?.username === 'admin';
-  const [ipChecking, setIpChecking] = useState(false);
-  const [pingRefreshSignal, setPingRefreshSignal] = useState(0);
   const { toast } = useToast();
 
   // Load dashboard configuration from localStorage on mount
@@ -267,11 +267,13 @@ export default function Index() {
           <div className="space-y-2">
             <MenuButton label="Dashboard" icon={<Database className="w-5 h-5 flex-shrink-0" />} active={activeView === 'dashboard'} onClick={() => setActiveView('dashboard')} />
 
+            <MenuButton label="Unit View" icon={<Grid3X3 className="w-5 h-5 flex-shrink-0" />} onClick={() => navigate('/unit-view')} />
+
             <MenuButton label="Map View" icon={<MapIcon className="w-5 h-5 flex-shrink-0" />} onClick={() => navigate('/map-view')} />
 
-            <MenuButton label="All Logs" icon={<FileText className="w-5 h-5 flex-shrink-0" />} onClick={() => navigate('/all-logs')} />
+            <MenuButton label="Network View" icon={<Network className="w-5 h-5 flex-shrink-0" />} onClick={() => navigate('/network-view')} />
 
-            <MenuButton label="Mesh Diagnostics" icon={<Radio className="w-5 h-5 flex-shrink-0" />} onClick={() => navigate('/mesh-network-diagnostics')} />
+            <MenuButton label="All Logs" icon={<FileText className="w-5 h-5 flex-shrink-0" />} onClick={() => navigate('/all-logs')} />
 
             <MenuButton label="Mesh Aggregator" icon={<Network className="w-5 h-5 flex-shrink-0" />} onClick={() => navigate('/meshtastic-aggregator')} />
 
@@ -316,24 +318,30 @@ export default function Index() {
 
       {/* Mobile top sticky bar */}
       <div className="md:hidden fixed top-0 left-0 right-0 z-60 bg-white dark:bg-slate-900 border-b border-slate-200/60 dark:border-slate-700/60 shadow-sm">
+        <div className="px-3 py-3 border-b border-slate-200/60 dark:border-slate-700/60">
+          <GlobalSearch units={reportedUnits} className="w-full" />
+        </div>
         <div className="flex items-center justify-between px-3 py-2">
-          <div className="flex items-center space-x-3">
-            <button onClick={() => setActiveView('dashboard')} className={`p-3 rounded-md ${activeView === 'dashboard' ? 'bg-slate-100 dark:bg-slate-800' : ''}`} title="Dashboard" aria-label="Dashboard">
+          <div className="flex items-center space-x-3 overflow-x-auto">
+            <button onClick={() => setActiveView('dashboard')} className={`p-3 rounded-md flex-shrink-0 ${activeView === 'dashboard' ? 'bg-slate-100 dark:bg-slate-800' : ''}`} title="Dashboard" aria-label="Dashboard">
               <Database className="w-6 h-6" />
             </button>
-            <button onClick={() => navigate('/map-view')} className={`p-3 rounded-md ${activeView === 'map' ? 'bg-slate-100 dark:bg-slate-800' : ''}`} title="Map View" aria-label="Map View">
+            <button onClick={() => navigate('/unit-view')} className="p-3 rounded-md flex-shrink-0" title="Unit View" aria-label="Unit View">
+              <Grid3X3 className="w-6 h-6" />
+            </button>
+            <button onClick={() => navigate('/map-view')} className={`p-3 rounded-md flex-shrink-0 ${activeView === 'map' ? 'bg-slate-100 dark:bg-slate-800' : ''}`} title="Map View" aria-label="Map View">
               <MapIcon className="w-6 h-6" />
             </button>
-            <button onClick={() => navigate('/all-logs')} className="p-3 rounded-md" title="All Logs" aria-label="All Logs">
-              <FileText className="w-6 h-6" />
-            </button>
-            <button onClick={() => navigate('/mesh-network-diagnostics')} className="p-3 rounded-md" title="Mesh Diagnostics" aria-label="Mesh Diagnostics">
-              <Radio className="w-6 h-6" />
-            </button>
-            <button onClick={() => navigate('/meshtastic-aggregator')} className="p-3 rounded-md" title="Mesh Aggregator" aria-label="Mesh Aggregator">
+            <button onClick={() => navigate('/network-view')} className="p-3 rounded-md flex-shrink-0" title="Network View" aria-label="Network View">
               <Network className="w-6 h-6" />
             </button>
-            <button onClick={() => setActiveView('config')} className="p-3 rounded-md" title="Config" aria-label="Config">
+            <button onClick={() => navigate('/all-logs')} className="p-3 rounded-md flex-shrink-0" title="All Logs" aria-label="All Logs">
+              <FileText className="w-6 h-6" />
+            </button>
+            <button onClick={() => navigate('/meshtastic-aggregator')} className="p-3 rounded-md flex-shrink-0" title="Mesh Aggregator" aria-label="Mesh Aggregator">
+              <Network className="w-6 h-6" />
+            </button>
+            <button onClick={() => setActiveView('config')} className="p-3 rounded-md flex-shrink-0" title="Config" aria-label="Config">
               <Cog className="w-6 h-6" />
             </button>
 
@@ -372,74 +380,33 @@ export default function Index() {
       </div>
 
       {/* Main Content Area */}
-      <div className={`flex-1 flex flex-col transition-all duration-300 pt-12 md:pt-20 ${activeView === 'map' ? 'md:ml-80 ml-0' : 'md:ml-16 md:group-hover:ml-64 ml-0'}`}>
+      <div className={`flex-1 flex flex-col transition-all duration-300 pt-24 md:pt-20 ${activeView === 'map' ? 'md:ml-80 ml-0' : 'md:ml-16 md:group-hover:ml-64 ml-0'}`}>
         {/* Top Header */}
         <div className="hidden md:block fixed top-0 left-0 right-0 z-50 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm border-b border-slate-200/60 dark:border-slate-700/60 px-6 py-4">
-          <div className="flex items-center">
+          <div className="flex items-center gap-6">
             {/* Left side - Logo and Title */}
-            <div className="flex items-center space-x-3">
+            <div className="flex items-center space-x-3 flex-shrink-0">
               <img
                 src="https://cdn.builder.io/api/v1/image/assets%2Fbe3fca700613434a8d4f3b2920dcd7a4%2F2ee936fe9bd1446b988f19a386a853f9?format=webp&width=800"
                 alt="CHS TIDE logo"
                 className="w-8 h-8 rounded-full ring-1 ring-slate-200 dark:ring-slate-700 object-cover flex-shrink-0"
               />
               <div>
-                <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">TIDE Dashboard</h1>
-                <p className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">Real-time monitoring</p>
+                <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">Dashboard</h1>
+                <p className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">Overview & quick access</p>
               </div>
             </div>
 
+            {/* Center - Global Search */}
+            <div className="flex-1 max-w-md">
+              <GlobalSearch units={reportedUnits} />
+            </div>
+
             {/* Right side - Controls */}
-            <div className="flex-1"></div>
-            {/* Right side controls container */}
-            <div className="flex items-center gap-2">
-              {/* Compressed View Toggle + IP Check (dashboard only) */}
-              <div className="hidden md:flex items-center space-x-2">
-              {activeView === 'dashboard' && (
-                <>
-                  <Button
-                    onClick={() => setIsCompressedView(!isCompressedView)}
-                    variant={isCompressedView ? "default" : "outline"}
-                    size="sm"
-                    className="flex items-center space-x-2"
-                  >
-                    {isCompressedView ? <Grid2X2 className="w-4 h-4" /> : <Grid3X3 className="w-4 h-4" />}
-                    <span>{isCompressedView ? 'Compact' : 'Detailed'}</span>
-                  </Button>
-                  <Button
-                    onClick={async () => {
-                      try {
-                        setIpChecking(true);
-                        const resp = await authenticatedPost('/api/unit-ping/run');
-                        if (!resp.ok) {
-                          const msg = await resp.text().catch(() => resp.statusText);
-                          toast({ title: 'IP check failed', description: msg });
-                        } else {
-                          const data = await resp.json().catch(() => ({}));
-                          const values = Object.values<any>(data || {});
-                          const online = values.filter((v) => v?.status === 'online').length;
-                          const offline = values.filter((v) => v?.status === 'offline').length;
-                          const unknown = values.filter((v) => v?.status === 'unknown').length;
-                          toast({ title: 'IP check complete', description: `${online} online, ${offline} offline${unknown ? `, ${unknown} unknown` : ''}` });
-                          setPingRefreshSignal((s) => s + 1);
-                        }
-                      } catch (e) {
-                        toast({ title: 'IP check error', description: e instanceof Error ? e.message : String(e) });
-                      } finally {
-                        setIpChecking(false);
-                      }
-                    }}
-                    variant="outline"
-                    size="sm"
-                    disabled={ipChecking}
-                    className="flex items-center space-x-2"
-                    title="Ping all units with saved IPs"
-                  >
-                    <LinkIcon className="w-4 h-4" />
-                    <span>IP Check</span>
-                  </Button>
-                </>
-              )}
+            <div className="flex items-center gap-3 ml-auto">
+              {/* User Menu */}
+              <div>
+                <UserMenu />
               </div>
 
               {/* Settings (hidden on mobile) */}
@@ -453,11 +420,6 @@ export default function Index() {
                 <Settings className="w-4 h-4" />
                 <span>Settings</span>
               </Button>
-              </div>
-
-              {/* User Menu */}
-              <div className="">
-                <UserMenu />
               </div>
             </div>
         </div>
@@ -483,34 +445,90 @@ export default function Index() {
             </div>
           )}
 
-          {/* Dashboard View */}
-          {activeView === 'dashboard' && !loading && (
-            <DashboardContent
-              error={error}
-              reportedUnits={reportedUnits}
-              logs={[]}
-              dashboardConfig={dashboardConfig}
-              isCompressedView={isCompressedView}
-              mobileGridCols={mobileGridCols}
-              onUnitClick={handleUnitClick}
-              onRetry={retryConnection}
-              pingRefreshSignal={pingRefreshSignal}
-            />
-          )}
+          {/* Dashboard View - New Layout */}
+          {activeView === 'dashboard' && (
+            <div className="space-y-6">
+              {/* Top Row - Map View (Left) and Units Overview (Right) */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {/* Map View */}
+                <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-200/60 dark:border-slate-700/60 overflow-hidden">
+                  <div className="px-4 md:px-6 py-4 border-b border-slate-200/60 dark:border-slate-700/60 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors" onClick={() => navigate('/map-view')}>
+                    <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Map View</h2>
+                    <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">Real-time unit tracking</p>
+                  </div>
+                  <div className="h-96 overflow-hidden flex flex-col">
+                    <MapViewContent showBack={false} compactMode={true} />
+                  </div>
+                </div>
 
-          {/* Dashboard View - show even if loading if we have data */}
-          {activeView === 'dashboard' && loading && reportedUnits.size > 0 && (
-            <DashboardContent
-              error={error}
-              reportedUnits={reportedUnits}
-              logs={[]}
-              dashboardConfig={dashboardConfig}
-              isCompressedView={isCompressedView}
-              mobileGridCols={mobileGridCols}
-              onUnitClick={handleUnitClick}
-              onRetry={retryConnection}
-              pingRefreshSignal={pingRefreshSignal}
-            />
+                {/* Units Overview - Compressed Unit View */}
+                <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-200/60 dark:border-slate-700/60 overflow-hidden">
+                  <div className="px-4 md:px-6 py-4 border-b border-slate-200/60 dark:border-slate-700/60 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors" onClick={() => navigate('/unit-view')}>
+                    <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Units Overview</h2>
+                    <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">Quick view of all active units</p>
+                  </div>
+                  <div className="p-6 overflow-y-auto" style={{ maxHeight: '384px' }}>
+                    {loading && reportedUnits.size === 0 ? (
+                      <div className="text-center text-slate-500 dark:text-slate-400 py-8">
+                        <p>Loading units...</p>
+                      </div>
+                    ) : (
+                      <DashboardContent
+                        error={error}
+                        reportedUnits={reportedUnits}
+                        logs={[]}
+                        dashboardConfig={dashboardConfig}
+                        isCompressedView={true}
+                        mobileGridCols={2}
+                        onUnitClick={handleUnitClick}
+                        onRetry={retryConnection}
+                      />
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Bottom Row - Log Views Placeholders */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {/* Network View */}
+                <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-200/60 dark:border-slate-700/60 overflow-hidden">
+                  <div className="px-4 md:px-6 py-4 border-b border-slate-200/60 dark:border-slate-700/60 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors" onClick={() => navigate('/network-view')}>
+                    <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Network View</h3>
+                    <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">Message timeline across all units</p>
+                  </div>
+                  <div className="p-6 h-64 flex items-center justify-center bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-700/30 dark:to-slate-700/50">
+                    <div className="text-center">
+                      <Network className="w-12 h-12 text-slate-400 dark:text-slate-500 mx-auto mb-3" />
+                      <p className="text-slate-600 dark:text-slate-400 font-medium">Network View</p>
+                      <p className="text-sm text-slate-500 dark:text-slate-500 mt-1">Real-time network activity and message timeline</p>
+                      <Button
+                        onClick={() => navigate('/network-view')}
+                        variant="outline"
+                        size="sm"
+                        className="mt-4"
+                      >
+                        View Network Timeline
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Alerts & Warnings Placeholder */}
+                <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-200/60 dark:border-slate-700/60 overflow-hidden">
+                  <div className="px-4 md:px-6 py-4 border-b border-slate-200/60 dark:border-slate-700/60">
+                    <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Alerts & Warnings</h3>
+                    <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">System health and alerts</p>
+                  </div>
+                  <div className="p-6 h-64 flex items-center justify-center bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-700/30 dark:to-slate-700/50">
+                    <div className="text-center">
+                      <AlertCircle className="w-12 h-12 text-slate-400 dark:text-slate-500 mx-auto mb-3" />
+                      <p className="text-slate-600 dark:text-slate-400 font-medium">Alerts & Warnings</p>
+                      <p className="text-sm text-slate-500 dark:text-slate-500 mt-1">Alert view coming soon</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
           )}
 
           {/* System Config View */}

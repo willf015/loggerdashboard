@@ -64,27 +64,35 @@ export function SystemConfigurationView({
       const params = `ip=${encodeURIComponent(unitIPConfig.ipAddress)}&port=${encodeURIComponent(port)}`;
 
       // Fetch all configuration data in parallel
-      const [settingsRes, kitsRes, rateLimitsRes] = await Promise.allSettled([
-        authenticatedGet(`/api/unit-settings?${params}`),
-        authenticatedGet(`/api/unit-kits?ip=${encodeURIComponent(unitIPConfig.ipAddress)}&port=${encodeURIComponent(port)}`),
-        authenticatedGet(`/api/unit-rate-limits?${params}`),
+      const [restApiConfigRes, kitsRes, rateLimitsRes] = await Promise.allSettled([
+        fetch(`/api/unit-rest-api-config?${params}`),
+        fetch(`/api/unit-kits?ip=${encodeURIComponent(unitIPConfig.ipAddress)}&port=${encodeURIComponent(port)}`),
+        fetch(`/api/unit-rate-limits?${params}`),
       ]);
 
-      // Process settings
-      if (settingsRes.status === 'fulfilled' && settingsRes.value.ok) {
-        const settingsData = await handleApiResponse(settingsRes.value);
-        setSettings(settingsData);
+      // Process REST API config (includes settings, kits, and rate limits)
+      if (restApiConfigRes.status === 'fulfilled' && restApiConfigRes.value.ok) {
+        const configData = await restApiConfigRes.value.json();
+        if (configData.settings) {
+          setSettings(configData.settings);
+        }
+        if (configData.kits) {
+          setKits(Array.isArray(configData.kits) ? configData.kits : []);
+        }
+        if (configData.rateLimits) {
+          setRateLimits(configData.rateLimits);
+        }
       }
 
-      // Process kits
-      if (kitsRes.status === 'fulfilled' && kitsRes.value.ok) {
-        const kitsData = await handleApiResponse(kitsRes.value);
+      // Process kits (fallback if not included in REST API config)
+      if (kitsRes.status === 'fulfilled' && kitsRes.value.ok && kits.length === 0) {
+        const kitsData = await kitsRes.value.json();
         setKits(Array.isArray(kitsData) ? kitsData : []);
       }
 
-      // Process rate limits
-      if (rateLimitsRes.status === 'fulfilled' && rateLimitsRes.value.ok) {
-        const rateLimitsData = await handleApiResponse(rateLimitsRes.value);
+      // Process rate limits (fallback if not included in REST API config)
+      if (rateLimitsRes.status === 'fulfilled' && rateLimitsRes.value.ok && Object.keys(rateLimits).length === 0) {
+        const rateLimitsData = await rateLimitsRes.value.json();
         setRateLimits(rateLimitsData);
       }
     } catch (err) {

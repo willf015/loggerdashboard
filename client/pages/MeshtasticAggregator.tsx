@@ -5,8 +5,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { RefreshCw, Network, AlertTriangle, ArrowLeft } from 'lucide-react';
+import { RefreshCw, AlertTriangle } from 'lucide-react';
 import { useTimeSince } from '@/hooks/useTimeSince';
+import { AppHeader } from '@/components/AppHeader';
 
 interface MeshNode {
   id: string;
@@ -255,30 +256,21 @@ export default function MeshtasticAggregator() {
     });
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-900 dark:to-slate-800 p-6">
-      <div className="max-w-7xl mx-auto space-y-6">
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-3xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <Network className="w-8 h-8 text-blue-500" />
-              Meshtastic Aggregator
-            </h1>
-            <p className="text-slate-600 dark:text-slate-400 mt-1">
-              View all mesh nodes across all meshtastic-api sources
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button onClick={() => navigate('/')} variant="outline" className="gap-2">
-              <ArrowLeft className="w-4 h-4" />
-              Back
-            </Button>
-            <Button onClick={fetchData} disabled={loading} className="gap-2">
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-              Refresh
-            </Button>
-          </div>
-        </div>
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-900 dark:to-slate-800">
+      <AppHeader
+        title="Meshtastic Aggregator"
+        subtitle="View all mesh nodes across all meshtastic-api sources"
+        backTo="/"
+        showBack={true}
+        rightContent={
+          <Button onClick={fetchData} disabled={loading} className="gap-2">
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            <span className="hidden sm:inline">Refresh</span>
+          </Button>
+        }
+      />
+
+      <div className="max-w-7xl mx-auto space-y-6 p-6 pt-32 md:pt-20">
 
         {/* Last Update */}
         {lastUpdate && (

@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useEffect, useCallback } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { AlertCircle, Package, X, Lightbulb, Droplets, Thermometer } from 'lucide-react';
+import { AlertCircle, Package, X, Lightbulb, Droplets, Thermometer, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { KitPinsDialog } from '@/components/unit/KitPinsDialog';
+import { MessageTimeline } from '@/components/dashboard/MessageTimeline';
 import { UnitIPConfig } from '@/components/unit/UnitSystemSettings';
 
 interface Kit {
@@ -40,9 +41,50 @@ export function SystemViewContent({
     pressure: 1013.25,
     temperature: 22.5
   });
+  const [recentMessages, setRecentMessages] = useState<any[]>([]);
+  const [loadingMessages, setLoadingMessages] = useState(false);
 
   // Only use actual fetched kits, no mock fallbacks
   const displayKits = kits;
+
+  const fetchRecentMessages = useCallback(async () => {
+    try {
+      const response = await fetch(`/api/influxdb/all-messages?timeRange=-24h&limit=1000`);
+      if (response.ok) {
+        const data = await response.json();
+        if (data.success && data.results && data.results.length > 0) {
+          const result = data.results[0];
+          const columns = result.columns || [];
+
+          // Convert array format to objects
+          let messages = (result.values || []).map((row: any) => {
+            const obj: any = {};
+            columns.forEach((col: string, idx: number) => {
+              obj[col] = row[idx];
+            });
+            return obj;
+          });
+
+          // Filter by unitId if viewing a specific unit
+          if (unitId && unitId !== 'all') {
+            messages = messages.filter((msg: any) => msg.buoy_id === unitId);
+          }
+
+          setRecentMessages(messages);
+        }
+      }
+    } catch (error) {
+      console.error('Failed to fetch recent messages:', error);
+    }
+  }, [unitId]);
+
+  useEffect(() => {
+    fetchRecentMessages();
+    const interval = setInterval(() => {
+      fetchRecentMessages();
+    }, 5000); // Refresh every 5 seconds
+    return () => clearInterval(interval);
+  }, [fetchRecentMessages]);
 
   const handleKitClick = (kit: Kit) => {
     setSelectedKit(kit);
@@ -84,6 +126,81 @@ export function SystemViewContent({
     healthy: 'Healthy',
     warning: 'Warning',
     error: 'Error'
+  };
+
+  const formatTime = (timestamp: string | number) => {
+    if (!timestamp) return 'N/A';
+    try {
+      let dateStr = String(timestamp);
+
+      // Truncate nanoseconds if present: "2025-11-17T20:37:39.118629888" -> "2025-11-17T20:37:39"
+      if (dateStr.includes('T') && dateStr.includes('.')) {
+        const parts = dateStr.split('.');
+        dateStr = parts[0];
+      }
+
+      // Parse as UTC by adding 'Z' if not present
+      if (!dateStr.includes('Z') && dateStr.includes('T')) {
+        dateStr = dateStr + 'Z';
+      }
+
+      const utcDate = new Date(dateStr);
+
+      if (isNaN(utcDate.getTime())) {
+        return 'Invalid time';
+      }
+
+      // Manually convert UTC to EST (UTC-5)
+      const estDate = new Date(utcDate.getTime() - (5 * 60 * 60 * 1000));
+
+      let hours = estDate.getUTCHours();
+      const minutes = String(estDate.getUTCMinutes()).padStart(2, '0');
+      const seconds = String(estDate.getUTCSeconds()).padStart(2, '0');
+
+      const isPM = hours >= 12;
+      const hours12 = hours === 0 ? 12 : hours > 12 ? hours - 12 : hours;
+      const hoursStr = String(hours12).padStart(2, '0');
+      const ampm = isPM ? 'PM' : 'AM';
+
+      return `${hoursStr}:${minutes}:${seconds} ${ampm}`;
+    } catch {
+      return String(timestamp);
+    }
+  };
+
+  const formatDate = (timestamp: string | number) => {
+    if (!timestamp) return 'N/A';
+    try {
+      let dateStr = String(timestamp);
+
+      // Truncate nanoseconds if present
+      if (dateStr.includes('T') && dateStr.includes('.')) {
+        const parts = dateStr.split('.');
+        dateStr = parts[0];
+      }
+
+      // Parse as UTC by adding 'Z' if not present
+      if (!dateStr.includes('Z') && dateStr.includes('T')) {
+        dateStr = dateStr + 'Z';
+      }
+
+      const utcDate = new Date(dateStr);
+
+      if (isNaN(utcDate.getTime())) {
+        return 'Invalid date';
+      }
+
+      // Manually convert UTC to EST (UTC-5)
+      const estDate = new Date(utcDate.getTime() - (5 * 60 * 60 * 1000));
+
+      const month = String(estDate.getUTCMonth() + 1).padStart(2, '0');
+      const day = String(estDate.getUTCDate()).padStart(2, '0');
+      const year = estDate.getUTCFullYear();
+
+      return `${month}/${day}/${year}`;
+    } catch {
+      return String(timestamp);
+    }
   };
 
   return (
@@ -161,6 +278,89 @@ export function SystemViewContent({
           </CardContent>
         </Card>
       </div>
+
+      {/* Message Timeline Card */}
+      <MessageTimeline messages={recentMessages} unitId={unitId} />
+
+      {/* Recent Messages Card */}
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between">
+          <div>
+            <CardTitle>Recent Messages</CardTitle>
+            <CardDescription>Last 25 messages received from all units</CardDescription>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={fetchRecentMessages}
+            disabled={loadingMessages}
+          >
+            <RefreshCw className={`w-4 h-4 mr-2 ${loadingMessages ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
+        </CardHeader>
+        <CardContent>
+          {loadingMessages ? (
+            <div className="text-center py-8">
+              <div className="text-muted-foreground">Loading messages...</div>
+            </div>
+          ) : recentMessages.length === 0 ? (
+            <div className="text-center py-8">
+              <AlertCircle className="w-8 h-8 mx-auto mb-2 text-muted-foreground" />
+              <div className="text-muted-foreground">No messages available</div>
+            </div>
+          ) : (
+            <div className="overflow-x-auto border border-slate-200 dark:border-slate-700 rounded-lg">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50">
+                    <th className="px-4 py-3 text-left font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                      Time
+                    </th>
+                    <th className="px-4 py-3 text-left font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                      Unit ID
+                    </th>
+                    <th className="px-4 py-3 text-left font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                      Message ID
+                    </th>
+                    <th className="px-4 py-3 text-left font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                      Type
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
+                  {recentMessages.slice(0, 25).map((msg, idx) => (
+                    <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors">
+                      <td className="px-4 py-3 text-slate-600 dark:text-slate-300 text-xs whitespace-nowrap">
+                        <div className="font-medium">{formatTime(msg.time)}</div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400">{formatDate(msg.time)}</div>
+                      </td>
+                      <td className="px-4 py-3 text-slate-600 dark:text-slate-300 font-medium">
+                        {msg.buoy_id || 'Unknown'}
+                      </td>
+                      <td className="px-4 py-3 text-slate-600 dark:text-slate-300 font-mono text-xs">
+                        <code className="bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded">
+                          {msg.id ? String(msg.id).substring(0, 12) : '—'}
+                        </code>
+                      </td>
+                      <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
+                        <span className="inline-block px-2 py-1 bg-slate-100 dark:bg-slate-800 rounded text-xs font-medium">
+                          {msg.type_ || msg.type || '—'}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {recentMessages.length > 25 && (
+                <div className="px-4 py-3 bg-slate-50 dark:bg-slate-800 text-center text-sm text-slate-600 dark:text-slate-400">
+                  Showing 25 of {recentMessages.length} messages (see timeline for all)
+                </div>
+              )}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Kit Detail Modal */}
       <Dialog open={!!selectedKit} onOpenChange={(open) => !open && setSelectedKit(null)}>

@@ -1,0 +1,17 @@
+{
+  "name": "influxdb-writer",
+  "version": "1.0.0",
+  "description": "MQTT to InfluxDB 3 writer service for TIDE Dashboard",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node index.js"
+  },
+  "keywords": ["mqtt", "influxdb", "time-series"],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "mqtt": "^5.3.0",
+    "@influxdata/influxdb-client": "^1.33.0"
+  }
+}

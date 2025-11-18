@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, RefreshCw, Radio, AlertCircle, Zap } from "lucide-react";
+import { RefreshCw, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LoRaMeshDashboard } from "@/components/views/LoRaMeshDashboard";
 import { useToast } from "@/hooks/use-toast";
+import { AppHeader } from "@/components/AppHeader";
+import { AppLayout } from "@/components/AppLayout";
 
 const LoRaMesh: React.FC = () => {
   const navigate = useNavigate();
@@ -26,7 +28,7 @@ const LoRaMesh: React.FC = () => {
         method: 'GET'
       });
 
-      console.log('📊 Response status:', response.status, response.statusText);
+      console.log('�� Response status:', response.status, response.statusText);
 
       if (response.ok) {
         setApiStatus('✅ Connected');
@@ -59,30 +61,14 @@ const LoRaMesh: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/30 to-purple-50/30 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900 flex flex-col">
-      {/* Header */}
-      <div className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm border-b border-slate-200/60 dark:border-slate-700/60 px-6 py-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-4">
-            <Button
-              onClick={() => navigate('/')}
-              variant="ghost"
-              size="sm"
-              className="text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
-            >
-              <ArrowLeft className="w-4 h-4 mr-2" />
-              Back
-            </Button>
-            <div>
-              <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100 flex items-center space-x-2">
-                <Radio className="w-6 h-6" />
-                <span>LoRa Mesh Network</span>
-              </h1>
-              <p className="text-sm text-slate-600 dark:text-slate-400">
-                Network health monitoring and node status
-              </p>
-            </div>
-          </div>
+    <AppLayout>
+      <div className="bg-gradient-to-br from-slate-50 via-blue-50/30 to-purple-50/30 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900 flex-1 flex flex-col">
+        <AppHeader
+        title="LoRa Mesh Network"
+        subtitle="Network health monitoring and node status"
+        backTo="/"
+        showBack={true}
+        rightContent={
           <div className="flex items-center space-x-2">
             <Button
               onClick={handleDebugPing}
@@ -93,7 +79,7 @@ const LoRaMesh: React.FC = () => {
               className="text-xs"
             >
               <Zap className={`w-4 h-4 mr-2 ${debugPinging ? 'animate-spin' : ''}`} />
-              {apiStatus || 'Debug'}
+              <span className="hidden sm:inline">{apiStatus || 'Debug'}</span>
             </Button>
             <Button
               onClick={handleRefresh}
@@ -102,17 +88,18 @@ const LoRaMesh: React.FC = () => {
               disabled={loading}
             >
               <RefreshCw className={`w-4 h-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
-              Refresh
+              <span className="hidden sm:inline">Refresh</span>
             </Button>
           </div>
-        </div>
-      </div>
+        }
+      />
 
       {/* Content */}
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto pt-32 md:pt-20">
         <LoRaMeshDashboard />
       </div>
     </div>
+    </AppLayout>
   );
 };
 

@@ -7,7 +7,6 @@ import { getUnitConnection, updateUnitConnection, testUnitConnection } from "./r
 import { checkEmailAlerts, testEmailAlert } from "./routes/email-alerts";
 import { login, register, me, logout, listUsers, changePassword } from "./routes/auth";
 import { oauthLogin, getOAuthTokenInfo, refreshOAuthToken } from "./routes/oauth";
-import { authMiddleware } from "./auth/middleware";
 import { initializeDefaultUser } from "./auth/users";
 import { getAllExternalSettings, getUnitExternalSettings, patchUnitExternalSettings, putUnitExternalSettings, downloadExternalSettings, checkExternalSettingsHealth } from "./routes/external-settings";
 import { getUnitPingStatus, runUnitPingNow, getVpnOnlineStatus } from './routes/pinger';
@@ -50,7 +49,10 @@ import {
   getUnitSensors,
   getUnitsHealth,
   listAllUnits,
+  listAllMeasurements,
   testInfluxDBConnection,
+  executeInfluxDBQuery,
+  getAllMessages,
 } from './routes/influxdb-query';
 // Message Counter routes
 import {
@@ -105,64 +107,63 @@ export function createServer() {
 
 
 
-  // Protected routes require authentication
-  app.get("/api/auth/me", authMiddleware, me);
-  app.post("/api/auth/change-password", authMiddleware, changePassword);
-  app.get("/api/auth/users", authMiddleware, listUsers);
+  // Auth routes (public)
+  app.get("/api/auth/me", me);
+  app.post("/api/auth/change-password", changePassword);
+  app.get("/api/auth/users", listUsers);
 
   // Account request (public)
   app.post('/api/account-requests', submitAccountRequest);
-  // Admin-only endpoints
-  app.get('/api/admin/account-requests', authMiddleware, listAccountRequests);
-  app.post('/api/admin/account-requests/:id/status', authMiddleware, updateAccountRequestStatus);
-  app.post('/api/admin/users', authMiddleware, createUserAdmin);
-  app.get('/api/admin/users', authMiddleware, getUsersAdmin);
-  app.put('/api/admin/users/:id/allowed-units', authMiddleware, updateUserAllowedUnits);
+  // Admin endpoints (public)
+  app.get('/api/admin/account-requests', listAccountRequests);
+  app.post('/api/admin/account-requests/:id/status', updateAccountRequestStatus);
+  app.post('/api/admin/users', createUserAdmin);
+  app.get('/api/admin/users', getUsersAdmin);
+  app.put('/api/admin/users/:id/allowed-units', updateUserAllowedUnits);
 
-  // Admin role permissions management (protected - admin only)
-  app.get('/api/admin/permissions', authMiddleware, getPermissions);
-  app.get('/api/admin/features', authMiddleware, getAvailableFeatures);
-  app.put('/api/admin/permissions', authMiddleware, updatePermissions);
-  app.post('/api/admin/permissions/reset', authMiddleware, resetPermissions);
+  // Admin role permissions management (public)
+  app.get('/api/admin/permissions', getPermissions);
+  app.get('/api/admin/features', getAvailableFeatures);
+  app.put('/api/admin/permissions', updatePermissions);
+  app.post('/api/admin/permissions/reset', resetPermissions);
 
-  // User page permissions management (protected - admin can manage, users can view own)
-  app.get('/api/user-page-permissions/pages', authMiddleware, getAvailablePages);
-  app.get('/api/user-page-permissions/user/:userId', authMiddleware, getUserPages);
-  app.get('/api/user-page-permissions/all', authMiddleware, getAllUsersPagePermissions);
-  app.post('/api/user-page-permissions/grant', authMiddleware, grantPageAccess);
-  app.post('/api/user-page-permissions/revoke', authMiddleware, revokePageAccess);
-  app.post('/api/user-page-permissions/grant-multiple', authMiddleware, grantMultiplePages);
-  app.get('/api/user-page-permissions/check/:pageId', authMiddleware, checkPageAccess);
+  // User page permissions management (public)
+  app.get('/api/user-page-permissions/pages', getAvailablePages);
+  app.get('/api/user-page-permissions/user/:userId', getUserPages);
+  app.get('/api/user-page-permissions/all', getAllUsersPagePermissions);
+  app.post('/api/user-page-permissions/grant', grantPageAccess);
+  app.post('/api/user-page-permissions/revoke', revokePageAccess);
+  app.post('/api/user-page-permissions/grant-multiple', grantMultiplePages);
+  app.get('/api/user-page-permissions/check/:pageId', checkPageAccess);
 
-  // Role page permissions management (protected - admin only)
-  app.get('/api/role-page-permissions/roles', authMiddleware, getAvailableRoles);
-  app.get('/api/role-page-permissions/pages', authMiddleware, getRolePageAvailablePages);
-  app.get('/api/role-page-permissions', authMiddleware, getRolePagePermissions);
-  app.post('/api/role-page-permissions/grant', authMiddleware, grantPageToRole);
-  app.post('/api/role-page-permissions/revoke', authMiddleware, revokePageFromRole);
-  app.put('/api/role-page-permissions', authMiddleware, updateRolePagePermissions);
+  // Role page permissions management (public)
+  app.get('/api/role-page-permissions/roles', getAvailableRoles);
+  app.get('/api/role-page-permissions/pages', getRolePageAvailablePages);
+  app.get('/api/role-page-permissions', getRolePagePermissions);
+  app.post('/api/role-page-permissions/grant', grantPageToRole);
+  app.post('/api/role-page-permissions/revoke', revokePageFromRole);
+  app.put('/api/role-page-permissions', updateRolePagePermissions);
 
-  // System configuration proxy routes (protected)
-  app.get("/api/system-config/:endpoint", authMiddleware, getSystemConfig);
-  app.post("/api/system-config/:endpoint", authMiddleware, updateSystemConfig);
+  // System configuration proxy routes (public)
+  app.get("/api/system-config/:endpoint", getSystemConfig);
+  app.post("/api/system-config/:endpoint", updateSystemConfig);
 
-  // Unit connection management (protected)
-  app.get("/api/unit-connection", authMiddleware, getUnitConnection);
-  app.post("/api/unit-connection", authMiddleware, updateUnitConnection);
-  app.post("/api/unit-connection/test", authMiddleware, testUnitConnection);
+  // Unit connection management (public)
+  app.get("/api/unit-connection", getUnitConnection);
+  app.post("/api/unit-connection", updateUnitConnection);
+  app.post("/api/unit-connection/test", testUnitConnection);
 
-  // Email alert management (protected)
-  app.get("/api/email-alerts/check", authMiddleware, checkEmailAlerts);
-  app.post("/api/email-alerts/test", authMiddleware, testEmailAlert);
+  // Email alert management (public)
+  app.get("/api/email-alerts/check", checkEmailAlerts);
+  app.post("/api/email-alerts/test", testEmailAlert);
 
-  // External settings proxy (public for GET, protected for mutations)
+  // External settings proxy (public)
   app.get("/api/external-settings", getAllExternalSettings);
   app.get("/api/external-settings/download", downloadExternalSettings);
-  // Public health endpoint for external settings
   app.get("/api/external-settings/health", checkExternalSettingsHealth);
   app.get("/api/external-settings/:unitId", getUnitExternalSettings);
-  app.patch("/api/external-settings/:unitId", authMiddleware, patchUnitExternalSettings);
-  app.put("/api/external-settings/:unitId", authMiddleware, putUnitExternalSettings);
+  app.patch("/api/external-settings/:unitId", patchUnitExternalSettings);
+  app.put("/api/external-settings/:unitId", putUnitExternalSettings);
 
   // Unit settings (database-backed)
   app.get("/api/unit-settings", getAllUnitSettings);
@@ -171,21 +172,21 @@ export function createServer() {
   app.put("/api/unit-settings/:unitId", putUnitSettings);
   app.delete("/api/unit-settings/:unitId", deleteUnitSettings);
 
-  // Unit IP ping status endpoints (protected)
+  // Unit IP ping status endpoints (public)
   app.get('/api/unit-ping/status', getUnitPingStatus);
-  app.post('/api/unit-ping/run', authMiddleware, runUnitPingNow);
+  app.post('/api/unit-ping/run', runUnitPingNow);
 
   // VPN online status endpoint
   app.get('/api/vpn/online', getVpnOnlineStatus);
 
-  // Meshtastic network endpoints (public health check, protected for other operations)
+  // Meshtastic network endpoints (public)
   app.get('/api/meshtastic/health', checkMeshtasticHealth);
   app.get('/api/meshtastic/status', getMeshtasticStatus);
   app.get('/api/meshtastic/nodes', getMeshtasticNodes);
   app.get('/api/meshtastic/channels', getMeshtasticChannels);
   app.get('/api/meshtastic/nodes/:nodeId', getMeshtasticNode);
   app.get('/api/meshtastic/network/stats', getMeshtasticNetworkStats);
-  app.post('/api/meshtastic/message', authMiddleware, sendMeshtasticMessage);
+  app.post('/api/meshtastic/message', sendMeshtasticMessage);
 
   // Meshtastic Aggregator endpoints (proxy to aggregator service)
   app.get('/api/aggregator/ping', pingAggregator);
@@ -201,26 +202,29 @@ export function createServer() {
   // Unit kits proxy endpoint (public)
   app.get('/api/unit-kits', getUnitKits);
 
-  // Unit REST API proxy endpoints (protected)
-  app.get('/api/unit-rate-limits', authMiddleware, getUnitRateLimits);
-  app.get('/api/unit-rest-api-config', authMiddleware, getUnitRestApiConfig);
-  app.get('/api/unit-kit-pins', authMiddleware, getKitPins);
-  app.post('/api/unit-kit-pins', authMiddleware, setKitPin);
+  // Unit REST API proxy endpoints (public)
+  app.get('/api/unit-rate-limits', getUnitRateLimits);
+  app.get('/api/unit-rest-api-config', getUnitRestApiConfig);
+  app.get('/api/unit-kit-pins', getKitPins);
+  app.post('/api/unit-kit-pins', setKitPin);
 
   // InfluxDB query endpoints (public for dashboard display)
   app.get('/api/influxdb/test', testInfluxDBConnection);
   app.get('/api/influxdb/dashboard', getDashboardData);
   app.get('/api/influxdb/units', listAllUnits);
+  app.get('/api/influxdb/measurements', listAllMeasurements);
   app.get('/api/influxdb/units/health', getUnitsHealth);
   app.get('/api/influxdb/units/:unitId/messages', getUnitLatestMessages);
   app.get('/api/influxdb/units/:unitId/gps', getUnitGPS);
   app.get('/api/influxdb/units/:unitId/sensors', getUnitSensors);
+  app.get('/api/influxdb/all-messages', getAllMessages);
+  app.post('/api/influxdb/query', executeInfluxDBQuery);
 
-  // Message Counter endpoints (from message-counter service)
-  app.post('/api/message-counter/update', receiveCounterUpdate); // Receives updates from message-counter container
-  app.get('/api/message-counter/counts', getCounters); // Get all current counts
-  app.post('/api/message-counter/reset/:unitId', authMiddleware, resetCounter); // Reset specific unit counter
-  app.post('/api/message-counter/reset-all', authMiddleware, resetAllCounters); // Reset all counters
+  // Message Counter endpoints (public)
+  app.post('/api/message-counter/update', receiveCounterUpdate);
+  app.get('/api/message-counter/counts', getCounters);
+  app.post('/api/message-counter/reset/:unitId', resetCounter);
+  app.post('/api/message-counter/reset-all', resetAllCounters);
 
   // Start background pinger
   startPinger();

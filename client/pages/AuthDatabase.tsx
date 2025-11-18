@@ -59,6 +59,85 @@ interface AuditLog {
 export default function AuthDatabase() {
   const navigate = useNavigate();
   const { toast } = useToast();
+
+  // Helper function to format timestamps to EST
+  const formatDateToEST = (timestamp: string) => {
+    if (!timestamp) return 'N/A';
+    try {
+      let dateStr = String(timestamp);
+
+      // Truncate nanoseconds if present
+      if (dateStr.includes('T') && dateStr.includes('.')) {
+        const parts = dateStr.split('.');
+        dateStr = parts[0];
+      }
+
+      // Parse as UTC by adding 'Z' if not present
+      if (!dateStr.includes('Z') && dateStr.includes('T')) {
+        dateStr = dateStr + 'Z';
+      }
+
+      const utcDate = new Date(dateStr);
+
+      if (isNaN(utcDate.getTime())) {
+        return 'Invalid date';
+      }
+
+      // Manually convert UTC to EST (UTC-5)
+      const estDate = new Date(utcDate.getTime() - (5 * 60 * 60 * 1000));
+
+      const month = String(estDate.getUTCMonth() + 1).padStart(2, '0');
+      const day = String(estDate.getUTCDate()).padStart(2, '0');
+      const year = estDate.getUTCFullYear();
+
+      return `${month}/${day}/${year}`;
+    } catch {
+      return String(timestamp);
+    }
+  };
+
+  const formatDateTimeToEST = (timestamp: string) => {
+    if (!timestamp) return 'N/A';
+    try {
+      let dateStr = String(timestamp);
+
+      // Truncate nanoseconds if present
+      if (dateStr.includes('T') && dateStr.includes('.')) {
+        const parts = dateStr.split('.');
+        dateStr = parts[0];
+      }
+
+      // Parse as UTC by adding 'Z' if not present
+      if (!dateStr.includes('Z') && dateStr.includes('T')) {
+        dateStr = dateStr + 'Z';
+      }
+
+      const utcDate = new Date(dateStr);
+
+      if (isNaN(utcDate.getTime())) {
+        return 'Invalid date';
+      }
+
+      // Manually convert UTC to EST (UTC-5)
+      const estDate = new Date(utcDate.getTime() - (5 * 60 * 60 * 1000));
+
+      const month = String(estDate.getUTCMonth() + 1).padStart(2, '0');
+      const day = String(estDate.getUTCDate()).padStart(2, '0');
+      const year = estDate.getUTCFullYear();
+      let hours = estDate.getUTCHours();
+      const minutes = String(estDate.getUTCMinutes()).padStart(2, '0');
+      const seconds = String(estDate.getUTCSeconds()).padStart(2, '0');
+
+      const isPM = hours >= 12;
+      const hours12 = hours === 0 ? 12 : hours > 12 ? hours - 12 : hours;
+      const hoursStr = String(hours12).padStart(2, '0');
+      const ampm = isPM ? 'PM' : 'AM';
+
+      return `${month}/${day}/${year}, ${hoursStr}:${minutes}:${seconds} ${ampm}`;
+    } catch {
+      return String(timestamp);
+    }
+  };
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState<DatabaseStats | null>(null);
   const [users, setUsers] = useState<User[]>([]);
@@ -270,10 +349,10 @@ export default function AuthDatabase() {
                         )}
                       </td>
                       <td className="py-2 px-4 text-xs text-slate-600 dark:text-slate-400">
-                        {new Date(user.created_at).toLocaleDateString()}
+                        {formatDateToEST(user.created_at)}
                       </td>
                       <td className="py-2 px-4 text-xs text-slate-600 dark:text-slate-400">
-                        {user.last_login ? new Date(user.last_login).toLocaleString() : 'Never'}
+                        {user.last_login ? formatDateTimeToEST(user.last_login) : 'Never'}
                       </td>
                     </tr>
                   ))}
@@ -382,7 +461,7 @@ export default function AuthDatabase() {
                         </Badge>
                       </td>
                       <td className="py-2 px-4 text-xs text-slate-600 dark:text-slate-400">
-                        {new Date(log.created_at).toLocaleString()}
+                        {formatDateTimeToEST(log.created_at)}
                       </td>
                     </tr>
                   ))}

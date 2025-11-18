@@ -6,7 +6,9 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { toast } from 'sonner';
-import { Lock, Save, ArrowLeft, Loader } from 'lucide-react';
+import { Lock, Save, Loader } from 'lucide-react';
+import { AppHeader } from '@/components/AppHeader';
+import { AppLayout } from '@/components/AppLayout';
 
 interface Page {
   id: string;
@@ -184,21 +186,16 @@ export default function PagePermissions() {
   }
 
   return (
-    <div className="p-6 max-w-7xl mx-auto">
-      <div className="mb-6 flex items-start justify-between">
-        <div>
-          <h1 className="text-3xl font-bold flex items-center gap-2">
-            <Lock className="w-8 h-8 text-blue-600" />
-            Page Access Control
-          </h1>
-          <p className="text-slate-600 mt-1">
-            Manage which roles can access which pages. Changes are stored securely in the database.
-          </p>
-        </div>
-        <Button onClick={() => navigate('/')} variant="outline" className="whitespace-nowrap">
-          ← Dashboard
-        </Button>
-      </div>
+    <AppLayout>
+      <div className="bg-gradient-to-br from-slate-50 to-blue-50 dark:from-slate-900 dark:to-slate-800 flex-1 flex flex-col">
+      <AppHeader
+        title="Page Access Control"
+        subtitle="Manage which roles can access which pages"
+        backTo="/"
+        showBack={true}
+      />
+
+      <div className="p-6 max-w-7xl mx-auto pt-32 md:pt-20">
 
       {/* Role-Page Matrix */}
       <Card className="mb-6">
@@ -314,5 +311,7 @@ export default function PagePermissions() {
         </CardContent>
       </Card>
     </div>
+    </div>
+    </AppLayout>
   );
 }

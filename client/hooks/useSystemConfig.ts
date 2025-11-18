@@ -86,10 +86,15 @@ export function useSystemConfig(): UseSystemConfigReturn {
           const tideData = await directGet('/api/v1/tide/settings');
           setTideConfig(tideData);
         } catch (e) {
-          // Fallback to server proxy when client-direct blocked by CORS/PNA
-          const tideResponse = await authenticatedGet('/api/system-config/tide');
-          const tideData = await handleApiResponse(tideResponse);
-          setTideConfig(tideData);
+          // Silently fallback to server proxy when client-direct blocked by CORS/PNA
+          // (CORS errors from browser are expected and harmless)
+          try {
+            const tideResponse = await authenticatedGet('/api/system-config/tide');
+            const tideData = await handleApiResponse(tideResponse);
+            setTideConfig(tideData);
+          } catch (fallbackErr) {
+            throw fallbackErr;
+          }
         }
       } else {
         const tideResponse = await authenticatedGet('/api/system-config/tide');
@@ -112,9 +117,17 @@ export function useSystemConfig(): UseSystemConfigReturn {
       const mode = (localStorage.getItem('unitConnectionMode') as 'server'|'client') || 'server';
       if (mode === 'client') {
         try {
-          const loggingData = await directGet('/api/v1/logging/settings');
-          setLoggingConfig(loggingData);
+          // Suppress console errors for expected Client Direct fallback
+          const originalWarn = console.warn;
+          console.warn = () => {};
+          try {
+            const loggingData = await directGet('/api/v1/logging/settings');
+            setLoggingConfig(loggingData);
+          } finally {
+            console.warn = originalWarn;
+          }
         } catch (e) {
+          // Silently fallback to server proxy when client-direct blocked by CORS/PNA
           const loggingResponse = await authenticatedGet('/api/system-config/logging');
           const loggingData = await handleApiResponse(loggingResponse);
           setLoggingConfig(loggingData);

@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { AlertCircle, ArrowLeft, Database, RefreshCw, TrendingUp, MapPin, Clock, Satellite, Battery, Navigation, Settings, Activity, ChevronDown, ChevronRight } from "lucide-react";
+import { AlertCircle, Database, RefreshCw, TrendingUp, MapPin, Clock, Satellite, Battery, Navigation, Settings, Activity, ChevronDown, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { IntelligentSearch } from "@/components/ui/intelligent-search";
@@ -18,6 +18,8 @@ import { authenticatedGet, handleApiResponse } from '@/lib/api';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { SystemViewContent } from '@/components/views/SystemViewContent';
 import { SystemConfigurationView } from '@/components/views/SystemConfigurationView';
+import { AppHeader } from '@/components/AppHeader';
+import { AppLayout } from '@/components/AppLayout';
 
 // GPS Override interface (local to this file for timezone purposes)
 interface UnitGPSOverride {
@@ -783,52 +785,35 @@ export default function UnitDetail() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 dark:from-slate-900 dark:to-slate-800">
-      {/* Header */}
-      <div className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm border-b border-slate-200/60 dark:border-slate-700/60 sticky top-0 z-40">
-        <div className="max-w-7xl mx-auto px-4 py-2">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-3">
-              <button onClick={() => navigate('/')} aria-label="Back" className="p-2 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800">
-                <ArrowLeft className="w-5 h-5" />
-              </button>
-
-              <div className="flex items-center space-x-3">
-                <div className={`w-8 h-8 md:w-10 md:h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${unitColor === 'green' ? 'bg-green-600' : unitColor === 'blue' ? 'bg-blue-600' : 'bg-purple-600'}`}>
-                  <span className="text-white font-bold text-sm">{unitType === 'drifter' ? 'D' : unitType === 'buoy' ? 'B' : 'S'}</span>
-                </div>
-                <div className="min-w-0">
-                  <h1 className="text-lg md:text-2xl font-semibold text-slate-900 dark:text-slate-100 truncate">{unitTypeName} {unitId}</h1>
-                  {unitStatus && (
-                    <p className="text-xs md:text-sm text-slate-600 dark:text-slate-400 truncate">Last: {formatTimeSince(unitStatus.lastServerTime)} • {unitStatus.messageCount}</p>
-                  )}
-                </div>
+      <AppHeader
+        title={`${unitTypeName} ${unitId}`}
+        subtitle={unitStatus ? `Last: ${formatTimeSince(unitStatus.lastServerTime)} • ${unitStatus.messageCount} messages` : 'Loading...'}
+        backTo="/"
+        showBack={true}
+        rightContent={
+          <div className="flex items-center space-x-2">
+            {lastUpdate && (
+              <div className="text-xs text-slate-600 dark:text-slate-400 hidden md:block">
+                Updated: {formatTimeShortInTimezone(lastUpdate, unitId || '', logs)}
               </div>
-            </div>
+            )}
 
-            <div className="flex items-center space-x-2">
-              {lastUpdate && (
-                <div className="text-xs text-slate-600 dark:text-slate-400 hidden md:block">
-                  Updated: {formatTimeShortInTimezone(lastUpdate, unitId || '', logs)}
-                </div>
-              )}
-
-              {unitIPConfig && (
-                <Button onClick={handleChangeSettings} variant="default" size="sm" className="hidden md:inline-flex items-center space-x-2 bg-blue-600 hover:bg-blue-700">
-                  <Settings className="w-4 h-4" />
-                  <span>Change</span>
-                </Button>
-              )}
-
-              <Button onClick={fetchData} variant="outline" size="sm" disabled={refreshing} className="p-2">
-                <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+            {unitIPConfig && (
+              <Button onClick={handleChangeSettings} variant="default" size="sm" className="hidden md:inline-flex items-center space-x-2 bg-blue-600 hover:bg-blue-700">
+                <Settings className="w-4 h-4" />
+                <span>Change</span>
               </Button>
-            </div>
+            )}
+
+            <Button onClick={fetchData} variant="outline" size="sm" disabled={refreshing} className="p-2">
+              <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+            </Button>
           </div>
-        </div>
-      </div>
+        }
+      />
 
       {/* Main Content */}
-      <div className="max-w-7xl mx-auto px-6 py-6">
+      <div className="max-w-7xl mx-auto px-6 py-6 pt-32 md:pt-20">
         {error && (
           <div className="mb-6 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4">
             <div className="flex items-center">

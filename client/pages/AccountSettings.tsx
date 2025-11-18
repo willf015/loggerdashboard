@@ -6,8 +6,10 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
-import { Lock, ArrowLeft, ExternalLink } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { AppHeader } from '@/components/AppHeader';
+import { AppLayout } from '@/components/AppLayout';
 
 export default function AccountSettings() {
   const navigate = useNavigate();
@@ -76,30 +78,17 @@ export default function AccountSettings() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-950 dark:to-slate-900">
-      {/* Header */}
-      <div className="border-b bg-white dark:bg-slate-900/50 backdrop-blur-sm">
-        <div className="max-w-2xl mx-auto px-6 py-4">
-          <Button
-            variant="ghost"
-            onClick={() => navigate(-1)}
-            className="mb-4 gap-2"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Back
-          </Button>
-          <h1 className="text-3xl font-bold flex items-center gap-2">
-            <Lock className="w-8 h-8 text-blue-600" />
-            Account Settings
-          </h1>
-          <p className="text-slate-600 dark:text-slate-400 mt-1">
-            Manage your account and security settings
-          </p>
-        </div>
-      </div>
+    <AppLayout>
+      <div className="bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-950 dark:to-slate-900 flex-1 flex flex-col">
+      <AppHeader
+        title="Account Settings"
+        subtitle="Manage your account and security settings"
+        backTo="-1"
+        showBack={true}
+      />
 
       {/* Content */}
-      <div className="max-w-2xl mx-auto p-6 space-y-6">
+      <div className="max-w-2xl mx-auto p-6 space-y-6 pt-32 md:pt-20">
         {/* Account Info */}
         <Card>
           <CardHeader>
@@ -191,5 +180,6 @@ export default function AccountSettings() {
 
       </div>
     </div>
+    </AppLayout>
   );
 }

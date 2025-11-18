@@ -265,11 +265,27 @@ export function UnitConnectionForm({ onConnectionTest }: UnitConnectionFormProps
           </Button>
         </div>
 
-        {lastTestTime && (
-          <div className="text-xs text-muted-foreground">
-            Last tested: {lastTestTime.toLocaleString()}
-          </div>
-        )}
+        {lastTestTime && (() => {
+          // Manually convert to EST (UTC-5)
+          const estTime = new Date(lastTestTime.getTime() - (5 * 60 * 60 * 1000));
+          const month = String(estTime.getUTCMonth() + 1).padStart(2, '0');
+          const day = String(estTime.getUTCDate()).padStart(2, '0');
+          const year = estTime.getUTCFullYear();
+          let hours = estTime.getUTCHours();
+          const minutes = String(estTime.getUTCMinutes()).padStart(2, '0');
+          const seconds = String(estTime.getUTCSeconds()).padStart(2, '0');
+          const isPM = hours >= 12;
+          const hours12 = hours === 0 ? 12 : hours > 12 ? hours - 12 : hours;
+          const hoursStr = String(hours12).padStart(2, '0');
+          const ampm = isPM ? 'PM' : 'AM';
+          const formattedTime = `${month}/${day}/${year}, ${hoursStr}:${minutes}:${seconds} ${ampm}`;
+
+          return (
+            <div className="text-xs text-muted-foreground">
+              Last tested: {formattedTime} EST
+            </div>
+          );
+        })()}
 
         <div className="space-y-2">
           <Alert>

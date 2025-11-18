@@ -1,10 +1,6 @@
 import express from 'express';
-import { authMiddleware } from '../auth/middleware';
 
 const router = express.Router();
-
-// Apply authentication middleware to all routes
-router.use(authMiddleware);
 
 // Helper to connect to auth database
 const getAuthDbConnection = async () => {
