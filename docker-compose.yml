@@ -9,23 +9,20 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: tide-dashboard
-    ports:
-      - "8081:8080"
+    network_mode: host
     volumes:
       - .:/app
       - /app/node_modules
     env_file:
       - .env.docker
     environment:
-      - MESHTASTIC_API_URL=http://meshtastic-api:8000
-      - MESHTASTIC_AGGREGATOR_URL=http://meshtastic-aggregator:8002
+      - MESHTASTIC_API_URL=http://localhost:8001
+      - MESHTASTIC_AGGREGATOR_URL=http://localhost:8002
       - NODE_ENV=development
     depends_on:
       - meshtastic-api
       - meshtastic-aggregator
       - tide-postgres
-    networks:
-      - tide-network
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/api/ping"]
@@ -38,17 +35,14 @@ services:
   dashboard-socket:
     build: ./dashboard-socket
     container_name: dashboard-socket
-    ports:
-      - "7500:7500"
+    network_mode: host
     environment:
       - MQTT_URL=${MQTT_URL:-mqtt://meshtastic:meshtastic@10.10.0.10:1883}
       - MQTT_TOPIC=${MQTT_TOPIC:-#}
-      - DASHBOARD_URL=http://tide-dashboard:8080
+      - DASHBOARD_URL=http://localhost:8080
       - PORT=7500
     depends_on:
       - tide-dashboard
-    networks:
-      - tide-network
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:7500/health"]

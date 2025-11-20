@@ -5,16 +5,18 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
-import { Loader2, Wifi, WifiOff, Save, RefreshCw } from 'lucide-react';
+import { Loader2, Wifi, WifiOff, Save, RefreshCw, ExternalLink } from 'lucide-react';
 import { authenticatedGet, authenticatedPost, handleApiResponse } from '@/lib/api';
 
 interface UnitConnectionFormProps {
   onConnectionTest?: (success: boolean) => void;
+  presetIP?: string;
+  presetPort?: string;
 }
 
-export function UnitConnectionForm({ onConnectionTest }: UnitConnectionFormProps) {
-  const [unitIP, setUnitIP] = useState('10.10.0.x');
-  const [unitPort, setUnitPort] = useState('8000');
+export function UnitConnectionForm({ onConnectionTest, presetIP, presetPort }: UnitConnectionFormProps) {
+  const [unitIP, setUnitIP] = useState(presetIP || '10.10.0.x');
+  const [unitPort, setUnitPort] = useState(presetPort || '8000');
   const [testing, setTesting] = useState(false);
   const [connected, setConnected] = useState<boolean | null>(null);
   const [lastTestTime, setLastTestTime] = useState<Date | null>(null);
@@ -27,11 +29,11 @@ export function UnitConnectionForm({ onConnectionTest }: UnitConnectionFormProps
       try {
         const response = await authenticatedGet('/api/unit-connection');
         const settings = await handleApiResponse(response);
-        // Prefer non-localhost server-configured IP, otherwise use saved local value or default
+        // Prefer preset, then non-localhost server-configured IP, otherwise use saved local value or default
         const savedIP = localStorage.getItem('unitIP');
         const savedPort = localStorage.getItem('unitPort');
-        const ipToUse = (settings?.ip && settings.ip !== 'localhost') ? settings.ip : (savedIP || '10.10.0.x');
-        const portToUse = (settings?.port && settings.port !== '8000') ? settings.port : (savedPort || '8000');
+        const ipToUse = presetIP || ((settings?.ip && settings.ip !== 'localhost') ? settings.ip : (savedIP || '10.10.0.x'));
+        const portToUse = presetPort || ((settings?.port && settings.port !== '8000') ? settings.port : (savedPort || '8000'));
         setUnitIP(ipToUse);
         setUnitPort(portToUse);
         const savedMode = (localStorage.getItem('unitConnectionMode') as 'server' | 'client') || 'server';
@@ -41,13 +43,15 @@ export function UnitConnectionForm({ onConnectionTest }: UnitConnectionFormProps
         // Fallback to localStorage or default
         const savedIP = localStorage.getItem('unitIP') || '10.10.0.x';
         const savedPort = localStorage.getItem('unitPort') || '8000';
-        setUnitIP(savedIP);
-        setUnitPort(savedPort);
+        const ipToUse = presetIP || savedIP;
+        const portToUse = presetPort || savedPort;
+        setUnitIP(ipToUse);
+        setUnitPort(portToUse);
       }
     };
 
     loadSettings();
-  }, []);
+  }, [presetIP, presetPort]);
 
   const testConnection = async () => {
     setTesting(true);
@@ -248,7 +252,7 @@ export function UnitConnectionForm({ onConnectionTest }: UnitConnectionFormProps
           </div>
         </div>
 
-        <div className="flex items-center space-x-2">
+        <div className="flex items-center space-x-2 gap-2">
           <Button
             onClick={async () => {
               try {
@@ -263,6 +267,19 @@ export function UnitConnectionForm({ onConnectionTest }: UnitConnectionFormProps
             <Save className={`h-4 w-4 mr-2 ${saving ? 'animate-spin' : ''}`} />
             Enter Unit Config
           </Button>
+
+          {mode === 'client' && unitIP && unitIP !== '10.10.0.x' && (
+            <a
+              href={`http://${unitIP}:${unitPort}/docs`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <Button variant="outline" size="sm">
+                <ExternalLink className="h-4 w-4 mr-2" />
+                API Docs
+              </Button>
+            </a>
+          )}
         </div>
 
         {lastTestTime && (() => {

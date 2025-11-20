@@ -11,6 +11,7 @@ import { authenticatedPost } from '@/lib/api';
 import SystemConfigContent from '@/components/views/SystemConfigContent';
 import DashboardContent from '@/components/views/DashboardContent';
 import MapViewContent from '@/components/views/MapViewContent';
+import { MessageTimeline } from '@/components/dashboard/MessageTimeline';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { DashboardConfig, DEFAULT_DASHBOARD_CONFIG } from '@/types/dashboard-config';
@@ -62,11 +63,48 @@ export default function Index() {
   const [dashboardConfig, setDashboardConfig] = useState<DashboardConfig>(DEFAULT_DASHBOARD_CONFIG);
   const [isCompressedView, setIsCompressedView] = useState<boolean>(() => (typeof window !== 'undefined' && window.innerWidth < 768) ? true : false);
   const [mobileGridCols, setMobileGridCols] = useState<number>(() => (typeof window !== 'undefined' && window.innerWidth < 768) ? 2 : 1);
+  const [recentMessages, setRecentMessages] = useState<any[]>([]);
   const { isDarkMode, toggleDarkMode } = useDarkModeContext();
 
   // Use message counter for real-time message counts from dashboard-socket (WebSocket)
   const messageCounter = useMessageCounter(true);
   const previousCountersRef = useRef<Map<string, any>>(new Map());
+
+  // Fetch recent messages for timeline
+  useEffect(() => {
+    const fetchRecentMessages = async () => {
+      try {
+        const response = await fetch(`/api/influxdb/all-messages?timeRange=-24h&limit=1000`);
+        if (response.ok) {
+          const data = await response.json();
+          if (data.success && data.results && data.results.length > 0) {
+            const result = data.results[0];
+            const columns = result.columns || [];
+
+            // Convert array format to objects
+            const messages = (result.values || []).map((row: any) => {
+              const obj: any = {};
+              columns.forEach((col: string, idx: number) => {
+                obj[col] = row[idx];
+              });
+              return obj;
+            });
+
+            setRecentMessages(messages);
+          }
+        }
+      } catch (error) {
+        console.error('Failed to fetch recent messages:', error);
+      }
+    };
+
+    fetchRecentMessages();
+    const interval = setInterval(() => {
+      fetchRecentMessages();
+    }, 5000); // Refresh every 5 seconds
+
+    return () => clearInterval(interval);
+  }, []);
 
   // Build dashboard from WebSocket message counter (primary source of truth for units)
   useEffect(() => {
@@ -275,8 +313,6 @@ export default function Index() {
 
             <MenuButton label="All Logs" icon={<FileText className="w-5 h-5 flex-shrink-0" />} onClick={() => navigate('/all-logs')} />
 
-            <MenuButton label="Mesh Aggregator" icon={<Network className="w-5 h-5 flex-shrink-0" />} onClick={() => navigate('/meshtastic-aggregator')} />
-
             <MenuButton label="System Config" icon={<Cog className="w-5 h-5 flex-shrink-0" />} active={activeView === 'config'} onClick={() => setActiveView('config')} />
 
             {isAdmin && (
@@ -337,9 +373,6 @@ export default function Index() {
             </button>
             <button onClick={() => navigate('/all-logs')} className="p-3 rounded-md flex-shrink-0" title="All Logs" aria-label="All Logs">
               <FileText className="w-6 h-6" />
-            </button>
-            <button onClick={() => navigate('/meshtastic-aggregator')} className="p-3 rounded-md flex-shrink-0" title="Mesh Aggregator" aria-label="Mesh Aggregator">
-              <Network className="w-6 h-6" />
             </button>
             <button onClick={() => setActiveView('config')} className="p-3 rounded-md flex-shrink-0" title="Config" aria-label="Config">
               <Cog className="w-6 h-6" />
@@ -427,24 +460,6 @@ export default function Index() {
 
         {/* Main Content */}
         <div className="flex-1 p-6 overflow-y-auto overflow-x-hidden bg-gradient-to-b from-transparent to-white/20 dark:to-slate-900/20">
-          {/* Loading State */}
-          {loading && reportedUnits.size === 0 && (
-            <div className="flex items-center justify-center min-h-[60vh]">
-              <div className="text-center space-y-4">
-                <div className="flex justify-center">
-                  <div className="relative w-12 h-12">
-                    <div className="absolute inset-0 border-4 border-slate-200 dark:border-slate-700 rounded-full"></div>
-                    <div className="absolute inset-0 border-4 border-transparent border-t-blue-500 dark:border-t-blue-400 rounded-full animate-spin"></div>
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <p className="text-slate-600 dark:text-slate-400 font-medium">Loading Dashboard</p>
-                  <p className="text-sm text-slate-500 dark:text-slate-500">Connecting to data sources...</p>
-                </div>
-              </div>
-            </div>
-          )}
-
           {/* Dashboard View - New Layout */}
           {activeView === 'dashboard' && (
             <div className="space-y-6">
@@ -452,9 +467,8 @@ export default function Index() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {/* Map View */}
                 <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-200/60 dark:border-slate-700/60 overflow-hidden">
-                  <div className="px-4 md:px-6 py-4 border-b border-slate-200/60 dark:border-slate-700/60 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors" onClick={() => navigate('/map-view')}>
+                  <div className="px-4 md:px-6 py-3 border-b border-slate-200/60 dark:border-slate-700/60 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors" onClick={() => navigate('/map-view')}>
                     <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Map View</h2>
-                    <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">Real-time unit tracking</p>
                   </div>
                   <div className="h-96 overflow-hidden flex flex-col">
                     <MapViewContent showBack={false} compactMode={true} />
@@ -463,9 +477,8 @@ export default function Index() {
 
                 {/* Units Overview - Compressed Unit View */}
                 <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-200/60 dark:border-slate-700/60 overflow-hidden">
-                  <div className="px-4 md:px-6 py-4 border-b border-slate-200/60 dark:border-slate-700/60 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors" onClick={() => navigate('/unit-view')}>
+                  <div className="px-4 md:px-6 py-3 border-b border-slate-200/60 dark:border-slate-700/60 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors" onClick={() => navigate('/unit-view')}>
                     <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Units Overview</h2>
-                    <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">Quick view of all active units</p>
                   </div>
                   <div className="p-6 overflow-y-auto" style={{ maxHeight: '384px' }}>
                     {loading && reportedUnits.size === 0 ? (
@@ -491,33 +504,19 @@ export default function Index() {
               {/* Bottom Row - Log Views Placeholders */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {/* Network View */}
-                <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-200/60 dark:border-slate-700/60 overflow-hidden">
-                  <div className="px-4 md:px-6 py-4 border-b border-slate-200/60 dark:border-slate-700/60 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors" onClick={() => navigate('/network-view')}>
+                <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-200/60 dark:border-slate-700/60 overflow-hidden flex flex-col">
+                  <div className="px-4 md:px-6 py-3 border-b border-slate-200/60 dark:border-slate-700/60 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors" onClick={() => navigate('/network-view')}>
                     <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Network View</h3>
-                    <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">Message timeline across all units</p>
                   </div>
-                  <div className="p-6 h-64 flex items-center justify-center bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-700/30 dark:to-slate-700/50">
-                    <div className="text-center">
-                      <Network className="w-12 h-12 text-slate-400 dark:text-slate-500 mx-auto mb-3" />
-                      <p className="text-slate-600 dark:text-slate-400 font-medium">Network View</p>
-                      <p className="text-sm text-slate-500 dark:text-slate-500 mt-1">Real-time network activity and message timeline</p>
-                      <Button
-                        onClick={() => navigate('/network-view')}
-                        variant="outline"
-                        size="sm"
-                        className="mt-4"
-                      >
-                        View Network Timeline
-                      </Button>
-                    </div>
+                  <div className="flex-1 overflow-y-auto">
+                    <MessageTimeline messages={recentMessages} />
                   </div>
                 </div>
 
                 {/* Alerts & Warnings Placeholder */}
                 <div className="bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-200/60 dark:border-slate-700/60 overflow-hidden">
-                  <div className="px-4 md:px-6 py-4 border-b border-slate-200/60 dark:border-slate-700/60">
+                  <div className="px-4 md:px-6 py-3 border-b border-slate-200/60 dark:border-slate-700/60">
                     <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Alerts & Warnings</h3>
-                    <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">System health and alerts</p>
                   </div>
                   <div className="p-6 h-64 flex items-center justify-center bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-700/30 dark:to-slate-700/50">
                     <div className="text-center">

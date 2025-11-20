@@ -355,99 +355,99 @@ export function MessageTimeline({ messages = [], unitId = '' }: MessageTimelineP
         )}
 
         {/* Timeline Visualization */}
-        {stats.messageCount > 0 ? (
-          <div className="space-y-4">
-            <div className="relative h-24 bg-gradient-to-r from-slate-50 to-slate-100 dark:from-slate-800 dark:to-slate-700 rounded-lg border border-slate-200 dark:border-slate-600 overflow-hidden">
-              {/* Hour markers */}
-              <div className="absolute inset-0 flex">
-                {[0, 1, 2, 3].map((i) => (
-                  <div
-                    key={`marker-${i}`}
-                    className="flex-1 border-r border-slate-300 dark:border-slate-500 opacity-50 last:border-r-0"
-                  />
-                ))}
-              </div>
+        <div className="space-y-4">
+          <div className="relative h-24 bg-gradient-to-r from-slate-50 to-slate-100 dark:from-slate-800 dark:to-slate-700 rounded-lg border border-slate-200 dark:border-slate-600 overflow-hidden">
+            {/* Hour markers */}
+            <div className="absolute inset-0 flex">
+              {[0, 1, 2, 3].map((i) => (
+                <div
+                  key={`marker-${i}`}
+                  className="flex-1 border-r border-slate-300 dark:border-slate-500 opacity-50 last:border-r-0"
+                />
+              ))}
+            </div>
 
-              {/* Time labels */}
-              <div className="absolute inset-x-0 top-1 text-xs text-slate-600 dark:text-slate-400 flex justify-between px-2">
-                {[0, 1, 2, 3].map((i) => {
-                  const markerInterval = (timeRangeHours * 60 * 60 * 1000) / 4;
-                  const timestamp = now - (3 - i) * markerInterval;
-                  return (
-                    <span key={`time-${i}`}>
-                      {formatTimeInEST(timestamp)}
-                    </span>
-                  );
-                })}
-                <span className="absolute right-2 top-1 text-xs text-slate-500 dark:text-slate-500">EST</span>
-              </div>
+            {/* Time labels */}
+            <div className="absolute inset-x-0 top-1 text-xs text-slate-600 dark:text-slate-400 flex justify-between px-2">
+              {[0, 1, 2, 3].map((i) => {
+                const markerInterval = (timeRangeHours * 60 * 60 * 1000) / 4;
+                const timestamp = now - (3 - i) * markerInterval;
+                return (
+                  <span key={`time-${i}`}>
+                    {formatTimeInEST(timestamp)}
+                  </span>
+                );
+              })}
+              <span className="absolute right-2 top-1 text-xs text-slate-500 dark:text-slate-500">EST</span>
+            </div>
 
-              {/* Message dots */}
-              <div className="absolute inset-0 flex items-center">
-                {timelinePoints.map((point, index) => (
-                  <div
-                    key={`msg-${index}`}
-                    className="absolute transform -translate-x-1/2"
-                    style={{
-                      left: `${point.position}%`,
-                      top: '50%'
-                    }}
-                    title={`${point.type} at ${point.timeString}`}
-                  >
-                    <div className="relative flex flex-col items-center">
-                      {/* Main dot */}
-                      <div
-                        className="w-3 h-3 rounded-full border-2 border-white dark:border-slate-800 shadow-md hover:w-4 hover:h-4 transition-all cursor-pointer"
-                        style={{
-                          backgroundColor: getMessageTypeColor(point.type),
-                          top: '-6px'
-                        }}
-                      />
-                      {/* Hover tooltip */}
-                      <div className="opacity-0 hover:opacity-100 absolute top-6 left-1/2 transform -translate-x-1/2 bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs rounded px-2 py-1 whitespace-nowrap pointer-events-none transition-opacity z-10">
-                        {point.timeString}
-                      </div>
+            {/* Message dots */}
+            <div className="absolute inset-0 flex items-center">
+              {timelinePoints.map((point, index) => (
+                <div
+                  key={`msg-${index}`}
+                  className="absolute transform -translate-x-1/2"
+                  style={{
+                    left: `${point.position}%`,
+                    top: '50%'
+                  }}
+                  title={`${point.type} at ${point.timeString}`}
+                >
+                  <div className="relative flex flex-col items-center">
+                    {/* Main dot */}
+                    <div
+                      className="w-3 h-3 rounded-full border-2 border-white dark:border-slate-800 shadow-md hover:w-4 hover:h-4 transition-all cursor-pointer"
+                      style={{
+                        backgroundColor: getMessageTypeColor(point.type),
+                        top: '-6px'
+                      }}
+                    />
+                    {/* Hover tooltip */}
+                    <div className="opacity-0 hover:opacity-100 absolute top-6 left-1/2 transform -translate-x-1/2 bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs rounded px-2 py-1 whitespace-nowrap pointer-events-none transition-opacity z-10">
+                      {point.timeString}
                     </div>
                   </div>
-                ))}
-              </div>
-
-              {/* Current time indicator */}
-              <div
-                className="absolute top-0 bottom-0 w-0.5 bg-red-500 opacity-70"
-                style={{
-                  left: '100%',
-                  transform: 'translateX(-2px)'
-                }}
-                title="Current time"
-              />
+                </div>
+              ))}
             </div>
 
-            {/* Legend */}
-            <div className="flex flex-wrap gap-3 text-xs text-slate-600 dark:text-slate-400">
-              <div className="flex items-center space-x-2">
-                <div className="w-2 h-2 rounded-full" style={{ backgroundColor: getMessageTypeColor('GpsMessage') }} />
-                <span>GPS</span>
-              </div>
-              <div className="flex items-center space-x-2">
-                <div className="w-2 h-2 rounded-full" style={{ backgroundColor: getMessageTypeColor('VoltageMessage') }} />
-                <span>Voltage</span>
-              </div>
-              <div className="flex items-center space-x-2">
-                <div className="w-2 h-2 rounded-full" style={{ backgroundColor: getMessageTypeColor('RxLiveStatusMessage') }} />
-                <span>Sensors</span>
-              </div>
-              <div className="flex items-center space-x-2">
-                <div className="w-2 h-2 rounded-full" style={{ backgroundColor: getMessageTypeColor('MaximetMessage') }} />
-                <span>Weather</span>
-              </div>
-              <div className="flex items-center space-x-2">
-                <div className="w-0.5 h-3 bg-red-500" />
-                <span>Now</span>
-              </div>
-            </div>
+            {/* Current time indicator */}
+            <div
+              className="absolute top-0 bottom-0 w-0.5 bg-red-500 opacity-70"
+              style={{
+                left: '100%',
+                transform: 'translateX(-2px)'
+              }}
+              title="Current time"
+            />
+          </div>
 
-            {/* Message list */}
+          {/* Legend */}
+          <div className="flex flex-wrap gap-3 text-xs text-slate-600 dark:text-slate-400">
+            <div className="flex items-center space-x-2">
+              <div className="w-2 h-2 rounded-full" style={{ backgroundColor: getMessageTypeColor('GpsMessage') }} />
+              <span>GPS</span>
+            </div>
+            <div className="flex items-center space-x-2">
+              <div className="w-2 h-2 rounded-full" style={{ backgroundColor: getMessageTypeColor('VoltageMessage') }} />
+              <span>Voltage</span>
+            </div>
+            <div className="flex items-center space-x-2">
+              <div className="w-2 h-2 rounded-full" style={{ backgroundColor: getMessageTypeColor('RxLiveStatusMessage') }} />
+              <span>Sensors</span>
+            </div>
+            <div className="flex items-center space-x-2">
+              <div className="w-2 h-2 rounded-full" style={{ backgroundColor: getMessageTypeColor('MaximetMessage') }} />
+              <span>Weather</span>
+            </div>
+            <div className="flex items-center space-x-2">
+              <div className="w-0.5 h-3 bg-red-500" />
+              <span>Now</span>
+            </div>
+          </div>
+
+          {/* Message list - only show if there are messages */}
+          {stats.messageCount > 0 && (
             <div className="space-y-2">
               <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
                 Messages (newest first)
@@ -473,13 +473,8 @@ export function MessageTimeline({ messages = [], unitId = '' }: MessageTimelineP
                 ))}
               </div>
             </div>
-          </div>
-        ) : (
-          <div className="flex flex-col items-center justify-center py-12 text-slate-600 dark:text-slate-400">
-            <AlertCircle className="w-12 h-12 mb-3 opacity-50" />
-            <p className="text-sm">{`No messages received in the ${timeRangeOptions.find(t => t.value === timeRange)?.label.toLowerCase() || 'past hour'}`}</p>
-          </div>
-        )}
+          )}
+        </div>
       </CardContent>
     </Card>
   );

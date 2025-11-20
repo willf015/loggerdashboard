@@ -1,6 +1,7 @@
 {
   "command": "docker compose up",
-  "serverUrl": "http://localhost:8081",
+  "serverUrl": "http://localhost:8080",
   "authenticateProxy": false,
-  "commitMode": "commits"
+  "commitMode": "commits",
+  "autoDetectDevServer": false
 }

@@ -70,6 +70,8 @@ import {
   putUnitSettings,
   deleteUnitSettings,
 } from './routes/unit-settings';
+// VPN routes
+import { getVpnConnectedUnits } from './routes/vpn';
 
 export function createServer() {
   const app = express();
@@ -225,6 +227,9 @@ export function createServer() {
   app.get('/api/message-counter/counts', getCounters);
   app.post('/api/message-counter/reset/:unitId', resetCounter);
   app.post('/api/message-counter/reset-all', resetAllCounters);
+
+  // VPN endpoints
+  app.get('/api/vpn/connected', getVpnConnectedUnits);
 
   // Start background pinger
   startPinger();

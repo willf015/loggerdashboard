@@ -36,7 +36,6 @@ import SystemConfig from "./pages/SystemConfig";
 import Settings from "./pages/Settings";
 import AllLogs from "./pages/AllLogs";
 import LoRaMesh from "./pages/LoRaMesh";
-import MeshtasticAggregator from "./pages/MeshtasticAggregator";
 import NotFound from "./pages/NotFound";
 import RoleManagement from "./pages/RoleManagement";
 import PagePermissions from "./pages/PagePermissions";
@@ -61,7 +60,6 @@ const App = () => (
           <Route path="/system-config" element={<SystemConfig />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/all-logs" element={<AllLogs />} />
-          <Route path="/meshtastic-aggregator" element={<MeshtasticAggregator />} />
           <Route path="/lora-mesh" element={<LoRaMesh />} />
           <Route path="/role-management" element={<RoleManagement />} />
           <Route path="/page-permissions" element={<PagePermissions />} />

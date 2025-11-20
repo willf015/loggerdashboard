@@ -62,14 +62,6 @@ const PAGES = [
     icon: <FileText className="w-4 h-4" />,
   },
   {
-    id: 'mesh-aggregator',
-    title: 'Mesh Aggregator',
-    description: 'Meshtastic network aggregation',
-    type: 'page' as const,
-    path: '/meshtastic-aggregator',
-    icon: <Network className="w-4 h-4" />,
-  },
-  {
     id: 'system-config',
     title: 'System Config',
     description: 'System configuration and settings',
