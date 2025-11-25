@@ -3,10 +3,22 @@
  * Types and interfaces used throughout the System View module
  */
 
+export interface KitInfo {
+  kit_type: string;
+  pico_mac?: string;
+  pico_ip?: string;
+  firmware_version?: string;
+  capabilities?: any;
+}
+
 export interface Kit {
   id?: string;
-  name: string;
-  status?: 'healthy' | 'warning' | 'error';
+  name?: string;
+  kit_type: string;
+  status: string;
+  last_heartbeat?: number;
+  alive: boolean;
+  info?: KitInfo;
   lastUpdate?: string;
   [key: string]: any;
 }

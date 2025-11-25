@@ -96,9 +96,11 @@ export function SystemViewContent({
     });
   };
 
-  const normalizeStatus = (status: any): 'healthy' | 'warning' | 'error' => {
+  const normalizeStatus = (status: any, alive?: boolean): 'healthy' | 'warning' | 'error' => {
+    if (alive === false) return 'error';
     if (!status) return 'healthy';
     const statusStr = String(status).toLowerCase();
+    if (statusStr === 'offline') return 'error';
     if (statusStr === 'warning') return 'warning';
     if (statusStr === 'error') return 'error';
     return 'healthy';
@@ -237,9 +239,12 @@ export function SystemViewContent({
             ) : (
               <div className="space-y-3">
                 {displayKits.map((kit, index) => {
-                  const normalizedStatus = normalizeStatus(kit.status);
+                  const normalizedStatus = normalizeStatus(kit.status, kit.alive);
                   const statusColor = getStatusColor(normalizedStatus);
-                  const kitKey = kit.id || kit.name || `kit-${index}`;
+                  const kitKey = kit.id || kit.kit_type || `kit-${index}`;
+                  const kitLabel = kit.name || `${kit.kit_type || 'Kit'} ${index + 1}`;
+                  const pico_ip = kit.info?.pico_ip;
+                  const firmware = kit.info?.firmware_version;
 
                   return (
                     <button
@@ -248,17 +253,26 @@ export function SystemViewContent({
                       className={`w-full p-3 rounded-lg border ${statusColor.bg} ${statusColor.border} transition-all hover:shadow-md cursor-pointer`}
                     >
                       <div className="flex items-center justify-between">
-                        <div className="flex items-center space-x-3 text-left min-w-0">
+                        <div className="flex items-center space-x-3 text-left min-w-0 flex-1">
                           <Package className={`w-5 h-5 ${statusColor.text} flex-shrink-0`} />
                           <div className="min-w-0 flex-1">
-                            <div className="font-medium text-slate-900 dark:text-slate-100 truncate">
-                              {kit.name}
+                            <div className="font-medium text-slate-900 dark:text-slate-100">
+                              {kitLabel}
                             </div>
-                            {kit.lastUpdate && (
-                              <div className={`text-xs ${statusColor.text} truncate`}>
-                                {kit.lastUpdate}
-                              </div>
-                            )}
+                            <div className="text-xs text-slate-600 dark:text-slate-400 space-y-1 mt-1">
+                              {kit.status && (
+                                <div>Status: <span className="font-medium">{kit.status}</span></div>
+                              )}
+                              {kit.last_heartbeat !== undefined && (
+                                <div>Heartbeat: <span className="font-medium">{kit.last_heartbeat}s ago</span></div>
+                              )}
+                              {pico_ip && (
+                                <div>IP: <code className="bg-slate-200 dark:bg-slate-700 px-1 rounded text-xs">{pico_ip}</code></div>
+                              )}
+                              {firmware && (
+                                <div>FW: <span className="font-medium">{firmware}</span></div>
+                              )}
+                            </div>
                           </div>
                         </div>
                         <span className={`text-xs font-semibold px-2 py-1 rounded-full flex-shrink-0 ${statusColor.badge}`}>
