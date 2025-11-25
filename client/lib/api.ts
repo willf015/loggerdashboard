@@ -148,6 +148,30 @@ export const authenticatedPost = async (
   });
 };
 
+// Helper function for authenticated PUT requests
+export const authenticatedPut = async (
+  url: string,
+  data?: any,
+  options: RequestInit = {}
+): Promise<Response> => {
+  return authenticatedFetch(url, {
+    method: 'PUT',
+    body: data ? JSON.stringify(data) : undefined,
+    ...options,
+  });
+};
+
+// Helper function for authenticated DELETE requests
+export const authenticatedDelete = async (
+  url: string,
+  options: RequestInit = {}
+): Promise<Response> => {
+  return authenticatedFetch(url, {
+    method: 'DELETE',
+    ...options,
+  });
+};
+
 // Helper to handle common API response patterns
 export const handleApiResponse = async <T>(response: Response): Promise<T> => {
   // Handle error responses (status 0 indicates network error from createErrorResponse)
@@ -176,4 +200,166 @@ export const handleApiResponse = async <T>(response: Response): Promise<T> => {
   } catch (err) {
     throw new Error(`Failed to parse response: ${err instanceof Error ? err.message : String(err)}`);
   }
+};
+
+/**
+ * Message Scheduler API helpers
+ * Provides methods to interact with message scheduler endpoints
+ */
+export const messageSchedulerAPI = {
+  // Aggregator Config
+  getAggregatorConfig: async (ip: string, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedGet(`/api/aggregator-config?ip=${ip}${portStr}`);
+  },
+
+  setAggregatorConfig: async (ip: string, config: any, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedPost(`/api/aggregator-config?ip=${ip}${portStr}`, config);
+  },
+
+  // Communication Devices
+  getAllComms: async (ip: string, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedGet(`/api/comms?ip=${ip}${portStr}`);
+  },
+
+  getCommsRegistry: async (ip: string, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedGet(`/api/comms/registry?ip=${ip}${portStr}`);
+  },
+
+  getCommsAvailable: async (ip: string, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedGet(`/api/comms/available?ip=${ip}${portStr}`);
+  },
+
+  getCommConfig: async (ip: string, deviceName: string, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedGet(`/api/comms/${deviceName}?ip=${ip}${portStr}`);
+  },
+
+  updateCommConfig: async (ip: string, deviceName: string, config: any, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedPut(`/api/comms/${deviceName}?ip=${ip}${portStr}`, config);
+  },
+
+  getCommDeviceConfig: async (ip: string, deviceName: string, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedGet(`/api/comms/${deviceName}/config?ip=${ip}${portStr}`);
+  },
+
+  updateCommDeviceConfig: async (ip: string, deviceName: string, config: any, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedPut(`/api/comms/${deviceName}/config?ip=${ip}${portStr}`, config);
+  },
+
+  getCommDeviceStatus: async (ip: string, deviceName: string, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedGet(`/api/comms/${deviceName}/status?ip=${ip}${portStr}`);
+  },
+
+  // LTE Connection Test
+  testLTEConnection: async (ip: string, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedPost(`/api/comms/lte/test-connection?ip=${ip}${portStr}`, {});
+  },
+
+  // Gateway Channels
+  getGatewayChannels: async (ip: string, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedGet(`/api/gateway/channels?ip=${ip}${portStr}`);
+  },
+
+  addGatewayChannel: async (ip: string, channelName: string, routing: any, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedPost(`/api/gateway/channels?channel_name=${encodeURIComponent(channelName)}&ip=${ip}${portStr}`, routing);
+  },
+
+  updateGatewayChannel: async (ip: string, channelName: string, routing: any, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedPut(`/api/gateway/channels/${encodeURIComponent(channelName)}?ip=${ip}${portStr}`, routing);
+  },
+
+  deleteGatewayChannel: async (ip: string, channelName: string, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedDelete(`/api/gateway/channels/${encodeURIComponent(channelName)}?ip=${ip}${portStr}`);
+  },
+
+  // Channel Rules
+  getChannelRules: async (ip: string, channelName: string, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedGet(`/api/gateway/channels/${encodeURIComponent(channelName)}/rules?ip=${ip}${portStr}`);
+  },
+
+  getChannelRule: async (ip: string, channelName: string, ruleId: string, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedGet(`/api/gateway/channels/${encodeURIComponent(channelName)}/rules/${encodeURIComponent(ruleId)}?ip=${ip}${portStr}`);
+  },
+
+  createChannelRule: async (ip: string, channelName: string, rule: any, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedPost(`/api/gateway/channels/${encodeURIComponent(channelName)}/rules?ip=${ip}${portStr}`, rule);
+  },
+
+  updateChannelRule: async (ip: string, channelName: string, ruleId: string, rule: any, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedPut(`/api/gateway/channels/${encodeURIComponent(channelName)}/rules/${encodeURIComponent(ruleId)}?ip=${ip}${portStr}`, rule);
+  },
+
+  deleteChannelRule: async (ip: string, channelName: string, ruleId: string, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedDelete(`/api/gateway/channels/${encodeURIComponent(channelName)}/rules/${encodeURIComponent(ruleId)}?ip=${ip}${portStr}`);
+  },
+
+  toggleChannelRule: async (ip: string, channelName: string, ruleId: string, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedFetch(`/api/gateway/channels/${encodeURIComponent(channelName)}/rules/${encodeURIComponent(ruleId)}/toggle?ip=${ip}${portStr}`, {
+      method: 'PATCH',
+    });
+  },
+
+  reorderChannelRules: async (ip: string, channelName: string, ruleOrder: { rule_order: string[] }, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedPut(`/api/gateway/channels/${encodeURIComponent(channelName)}/rules/reorder?ip=${ip}${portStr}`, ruleOrder);
+  },
+
+  // Buffer Configuration
+  getBufferConfig: async (ip: string, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedGet(`/api/buffer/config?ip=${ip}${portStr}`);
+  },
+
+  updateBufferConfig: async (ip: string, config: any, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedPut(`/api/buffer/config?ip=${ip}${portStr}`, config);
+  },
+
+  getBufferStatus: async (ip: string, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedGet(`/api/buffer/status?ip=${ip}${portStr}`);
+  },
+
+  getBufferMessages: async (ip: string, limit?: number, transmitted?: boolean, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    const limitStr = limit ? `&limit=${limit}` : '';
+    const transmittedStr = transmitted !== undefined ? `&transmitted=${transmitted}` : '';
+    return authenticatedGet(`/api/buffer/messages?ip=${ip}${portStr}${limitStr}${transmittedStr}`);
+  },
+
+  // Pico Configuration
+  getPicoConfig: async (ip: string, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedGet(`/api/pico/config?ip=${ip}${portStr}`);
+  },
+
+  updatePicoConfig: async (ip: string, config: any, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedPut(`/api/pico/config?ip=${ip}${portStr}`, config);
+  },
+
+  getPicoSensors: async (ip: string, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedGet(`/api/pico/sensors?ip=${ip}${portStr}`);
+  },
 };

@@ -1,6 +1,6 @@
 import React, { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Database, FileText, Cog, Map as MapIcon, Grid3X3, Network, Lock } from 'lucide-react';
+import { Database, FileText, Cog, Map as MapIcon, Grid3X3, Network, Lock, Wrench } from 'lucide-react';
 import MenuButton from '@/components/ui/MenuButton';
 import { useAuth } from '@/hooks/useAuth';
 
@@ -27,6 +27,8 @@ export function AppLayout({ children }: AppLayoutProps) {
             <MenuButton label="Map View" icon={<MapIcon className="w-5 h-5 flex-shrink-0" />} onClick={() => navigate('/map-view')} />
 
             <MenuButton label="Network View" icon={<Network className="w-5 h-5 flex-shrink-0" />} onClick={() => navigate('/network-view')} />
+
+            <MenuButton label="Unit Builder" icon={<Wrench className="w-5 h-5 flex-shrink-0" />} onClick={() => navigate('/unit-builder')} />
 
             <MenuButton label="All Logs" icon={<FileText className="w-5 h-5 flex-shrink-0" />} onClick={() => navigate('/all-logs')} />
 

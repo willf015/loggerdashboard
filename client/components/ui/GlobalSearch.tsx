@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, FileText, Zap, Map as MapIcon, Network, Settings, Grid3X3, Folder, X } from 'lucide-react';
+import { Search, FileText, Zap, Map as MapIcon, Network, Settings, Grid3X3, Folder, X, Wrench } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -52,6 +52,14 @@ const PAGES = [
     type: 'page' as const,
     path: '/network-view',
     icon: <Network className="w-4 h-4" />,
+  },
+  {
+    id: 'unit-builder',
+    title: 'Unit Builder',
+    description: 'Configure custom systems from kit library',
+    type: 'page' as const,
+    path: '/unit-builder',
+    icon: <Wrench className="w-4 h-4" />,
   },
   {
     id: 'all-logs',

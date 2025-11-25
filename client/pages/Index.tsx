@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertCircle, Database, RefreshCw, Settings, Cog, Map as MapIcon, Moon, Sun, X, FileText, Grid3X3, Network, Lock } from "lucide-react";
+import { AlertCircle, Database, RefreshCw, Settings, Cog, Map as MapIcon, Moon, Sun, X, FileText, Grid3X3, Network, Lock, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import MenuButton from '@/components/ui/MenuButton';
@@ -310,6 +310,8 @@ export default function Index() {
             <MenuButton label="Map View" icon={<MapIcon className="w-5 h-5 flex-shrink-0" />} onClick={() => navigate('/map-view')} />
 
             <MenuButton label="Network View" icon={<Network className="w-5 h-5 flex-shrink-0" />} onClick={() => navigate('/network-view')} />
+
+            <MenuButton label="Unit Builder" icon={<Wrench className="w-5 h-5 flex-shrink-0" />} onClick={() => navigate('/unit-builder')} />
 
             <MenuButton label="All Logs" icon={<FileText className="w-5 h-5 flex-shrink-0" />} onClick={() => navigate('/all-logs')} />
 

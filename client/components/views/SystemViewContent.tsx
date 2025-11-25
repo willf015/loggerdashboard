@@ -49,32 +49,43 @@ export function SystemViewContent({
 
   const fetchRecentMessages = useCallback(async () => {
     try {
+      setLoadingMessages(true);
       const response = await fetch(`/api/influxdb/all-messages?timeRange=-24h&limit=1000`);
-      if (response.ok) {
-        const data = await response.json();
-        if (data.success && data.results && data.results.length > 0) {
-          const result = data.results[0];
-          const columns = result.columns || [];
 
-          // Convert array format to objects
-          let messages = (result.values || []).map((row: any) => {
-            const obj: any = {};
-            columns.forEach((col: string, idx: number) => {
-              obj[col] = row[idx];
-            });
-            return obj;
+      if (!response.ok) {
+        console.debug(`API response status: ${response.status} ${response.statusText}`);
+        setRecentMessages([]);
+        return;
+      }
+
+      const data = await response.json();
+      if (data.success && data.results && data.results.length > 0) {
+        const result = data.results[0];
+        const columns = result.columns || [];
+
+        // Convert array format to objects
+        let messages = (result.values || []).map((row: any) => {
+          const obj: any = {};
+          columns.forEach((col: string, idx: number) => {
+            obj[col] = row[idx];
           });
+          return obj;
+        });
 
-          // Filter by unitId if viewing a specific unit
-          if (unitId && unitId !== 'all') {
-            messages = messages.filter((msg: any) => msg.buoy_id === unitId);
-          }
-
-          setRecentMessages(messages);
+        // Filter by unitId if viewing a specific unit
+        if (unitId && unitId !== 'all') {
+          messages = messages.filter((msg: any) => msg.buoy_id === unitId);
         }
+
+        setRecentMessages(messages);
+      } else {
+        setRecentMessages([]);
       }
     } catch (error) {
-      console.error('Failed to fetch recent messages:', error);
+      console.debug('Failed to fetch recent messages:', error instanceof Error ? error.message : String(error));
+      setRecentMessages([]);
+    } finally {
+      setLoadingMessages(false);
     }
   }, [unitId]);
 

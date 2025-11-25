@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { AlertCircle, Database, RefreshCw, TrendingUp, MapPin, Clock, Satellite, Battery, Navigation, Settings, Activity, ChevronDown, ChevronRight } from "lucide-react";
+import { AlertCircle, Database, RefreshCw, TrendingUp, MapPin, Clock, Satellite, Battery, Navigation, Settings, Activity, ChevronDown, ChevronRight, Cpu, Radio, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { IntelligentSearch } from "@/components/ui/intelligent-search";
@@ -17,7 +17,11 @@ import { LogEntry as ImportedLogEntry, SearchQuery } from '@/lib/log-search';
 import { authenticatedGet, handleApiResponse } from '@/lib/api';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { SystemViewContent } from '@/components/views/SystemViewContent';
-import { SystemConfigurationView } from '@/components/views/SystemConfigurationView';
+import { PicoConfigTab } from '@/components/views/PicoConfigTab';
+import { BufferConfigTab } from '@/components/views/BufferConfigTab';
+import { CommsTab } from '@/components/views/CommsTab';
+import { PairingConfigTab } from '@/components/views/PairingConfigTab';
+import { AggregatorTab } from '@/components/views/AggregatorTab';
 import { AppHeader } from '@/components/AppHeader';
 import { AppLayout } from '@/components/AppLayout';
 
@@ -906,7 +910,7 @@ export default function UnitDetail() {
         <Tabs defaultValue="system" className="space-y-6">
               <TabsList className="flex w-full space-x-2 overflow-x-auto">
                 <TabsTrigger key="system" value="system" className="flex items-center space-x-2">
-                  <span>System View</span>
+                  <span>Overview</span>
                 </TabsTrigger>
                 {messageTypes.includes('VoltageMessage') && (
                   <TabsTrigger key="voltage" value="voltage" className="flex items-center space-x-2">
@@ -944,6 +948,26 @@ export default function UnitDetail() {
                     </span>
                   </TabsTrigger>
                 )}
+                <TabsTrigger key="pico" value="pico" className="flex items-center space-x-2">
+                  <Cpu className="w-4 h-4" />
+                  <span>Pico</span>
+                </TabsTrigger>
+                <TabsTrigger key="aggregator" value="aggregator" className="flex items-center space-x-2">
+                  <TrendingUp className="w-4 h-4" />
+                  <span>Aggregator</span>
+                </TabsTrigger>
+                <TabsTrigger key="buffer" value="buffer" className="flex items-center space-x-2">
+                  <Database className="w-4 h-4" />
+                  <span>Buffer</span>
+                </TabsTrigger>
+                <TabsTrigger key="pairing" value="pairing" className="flex items-center space-x-2">
+                  <Zap className="w-4 h-4" />
+                  <span>Gateway Rules</span>
+                </TabsTrigger>
+                <TabsTrigger key="comms" value="comms" className="flex items-center space-x-2">
+                  <Radio className="w-4 h-4" />
+                  <span>Comms</span>
+                </TabsTrigger>
                 <TabsTrigger key="logs" value="logs" className="flex items-center space-x-2">
                   <Database className="w-4 h-4" />
                   <span>All Logs</span>
@@ -959,10 +983,6 @@ export default function UnitDetail() {
                       GPS
                     </span>
                   )}
-                </TabsTrigger>
-                <TabsTrigger key="config" value="config" className="flex items-center space-x-2">
-                  <Settings className="w-4 h-4" />
-                  <span>REST API Config</span>
                 </TabsTrigger>
               </TabsList>
 
@@ -1593,11 +1613,43 @@ export default function UnitDetail() {
                 />
               </TabsContent>
 
-              {/* REST API Configuration Tab */}
-              <TabsContent value="config" className="space-y-6">
-                <SystemConfigurationView
+              {/* Pico Config Tab */}
+              <TabsContent value="pico" className="space-y-6">
+                <PicoConfigTab
+                  unitId={unitId || ''}
                   unitIPConfig={unitIPConfig}
-                  loading={kitsLoading}
+                />
+              </TabsContent>
+
+              {/* Buffer Config Tab */}
+              <TabsContent value="buffer" className="space-y-6">
+                <BufferConfigTab
+                  unitId={unitId || ''}
+                  unitIPConfig={unitIPConfig}
+                />
+              </TabsContent>
+
+              {/* Comms Tab */}
+              <TabsContent value="comms" className="space-y-6">
+                <CommsTab
+                  unitId={unitId || ''}
+                  unitIPConfig={unitIPConfig}
+                />
+              </TabsContent>
+
+              {/* Aggregator Tab */}
+              <TabsContent value="aggregator" className="space-y-6">
+                <AggregatorTab
+                  unitId={unitId || ''}
+                  unitIPConfig={unitIPConfig}
+                />
+              </TabsContent>
+
+              {/* Gateway Rules Tab */}
+              <TabsContent value="pairing" className="space-y-6">
+                <PairingConfigTab
+                  unitId={unitId || ''}
+                  unitIPConfig={unitIPConfig}
                 />
               </TabsContent>
 

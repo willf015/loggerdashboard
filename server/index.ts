@@ -41,6 +41,20 @@ import { getAggregatorSources, getAggregatorNodes, getAggregatorNode, getAggrega
 import { getUnitKits } from './routes/unit-kits';
 // Unit REST API proxy routes
 import { getUnitSettings, getUnitRateLimits, getUnitRestApiConfig, getKitPins, setKitPin } from './routes/unit-rest-api';
+// Message Scheduler proxy routes
+import messageSchedulerRouter from './routes/message-scheduler';
+// Unit Builder routes
+import {
+  initializeUnitBuilderDB,
+  getCategories,
+  getKitsByCategory,
+  getAllKits,
+  validateConfiguration,
+  saveConfiguration,
+  getConfigurations,
+  getConfiguration,
+  deleteConfiguration
+} from './routes/unit-builder';
 // InfluxDB query routes
 import {
   getDashboardData,
@@ -210,6 +224,9 @@ export function createServer() {
   app.get('/api/unit-kit-pins', getKitPins);
   app.post('/api/unit-kit-pins', setKitPin);
 
+  // Message Scheduler proxy endpoints (public)
+  app.use('/api', messageSchedulerRouter);
+
   // InfluxDB query endpoints (public for dashboard display)
   app.get('/api/influxdb/test', testInfluxDBConnection);
   app.get('/api/influxdb/dashboard', getDashboardData);
@@ -230,6 +247,17 @@ export function createServer() {
 
   // VPN endpoints
   app.get('/api/vpn/connected', getVpnConnectedUnits);
+
+  // Unit Builder endpoints
+  app.post('/api/unit-builder/init', initializeUnitBuilderDB);
+  app.get('/api/unit-builder/categories', getCategories);
+  app.get('/api/unit-builder/kits', getAllKits);
+  app.get('/api/unit-builder/kits/category/:categoryId', getKitsByCategory);
+  app.post('/api/unit-builder/validate', validateConfiguration);
+  app.post('/api/unit-builder/configurations', saveConfiguration);
+  app.get('/api/unit-builder/configurations', getConfigurations);
+  app.get('/api/unit-builder/configurations/:configId', getConfiguration);
+  app.delete('/api/unit-builder/configurations/:configId', deleteConfiguration);
 
   // Start background pinger
   startPinger();

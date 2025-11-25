@@ -32,6 +32,7 @@ import UnitView from "./pages/UnitView";
 import UnitDetail from "./pages/UnitDetail";
 import MapView from "./pages/MapView";
 import NetworkView from "./pages/NetworkView";
+import UnitBuilder from "./pages/UnitBuilder";
 import SystemConfig from "./pages/SystemConfig";
 import Settings from "./pages/Settings";
 import AllLogs from "./pages/AllLogs";
@@ -57,6 +58,7 @@ const App = () => (
           <Route path="/unit/:unitId" element={<UnitDetail />} />
           <Route path="/map-view" element={<MapView />} />
           <Route path="/network-view" element={<NetworkView />} />
+          <Route path="/unit-builder" element={<UnitBuilder />} />
           <Route path="/system-config" element={<SystemConfig />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/all-logs" element={<AllLogs />} />
