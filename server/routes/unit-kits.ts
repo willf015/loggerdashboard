@@ -11,8 +11,8 @@ export const getUnitKits: RequestHandler = async (req, res) => {
   const unitPort = port && typeof port === 'string' ? port : '8000';
 
   try {
-    const url = `http://${ip}:${unitPort}/api/v1/kits/kits`;
-    
+    const url = `http://${ip}:${unitPort}/kits`;
+
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 5000);
 
