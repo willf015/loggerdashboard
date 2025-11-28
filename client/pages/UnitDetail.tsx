@@ -1768,14 +1768,6 @@ export default function UnitDetail() {
               </TabsContent>
             </Tabs>
 
-        {/* No Data Message - Show when no logs available */}
-        {unitLogs.length === 0 && (
-          <Card className="p-8 text-center">
-            <AlertCircle className="w-12 h-12 mx-auto mb-4 text-slate-400" />
-            <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100 mb-2">No Data Found</h3>
-            <p className="text-slate-600 dark:text-slate-400">No messages have been received from {unitTypeName} {unitId}</p>
-          </Card>
-        )}
       </div>
     </div>
   );

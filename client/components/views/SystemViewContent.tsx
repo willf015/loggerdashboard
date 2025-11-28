@@ -259,11 +259,6 @@ export function SystemViewContent({
               <div className="text-center py-8">
                 <div className="text-muted-foreground">Configure REST API connection in unit settings</div>
               </div>
-            ) : displayKits.length === 0 ? (
-              <div className="text-center py-8">
-                <AlertCircle className="w-8 h-8 mx-auto mb-2 text-muted-foreground" />
-                <div className="text-muted-foreground">No kits data available</div>
-              </div>
             ) : (
               <div className="space-y-3">
                 {displayKits.map((kit, index) => {
@@ -340,11 +335,6 @@ export function SystemViewContent({
           {loadingMessages ? (
             <div className="text-center py-8">
               <div className="text-muted-foreground">Loading messages...</div>
-            </div>
-          ) : recentMessages.length === 0 ? (
-            <div className="text-center py-8">
-              <AlertCircle className="w-8 h-8 mx-auto mb-2 text-muted-foreground" />
-              <div className="text-muted-foreground">No messages available</div>
             </div>
           ) : (
             <div className="overflow-x-auto border border-slate-200 dark:border-slate-700 rounded-lg">

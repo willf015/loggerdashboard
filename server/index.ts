@@ -40,7 +40,29 @@ import { getAggregatorSources, getAggregatorNodes, getAggregatorNode, getAggrega
 // Unit kits proxy route
 import { getUnitKits } from './routes/unit-kits';
 // Unit REST API proxy routes
-import { getUnitSettings, getUnitRateLimits, getUnitRestApiConfig, getKitPins, setKitPin } from './routes/unit-rest-api';
+import { getUnitSettings, getUnitRateLimits, getUnitRestApiConfig, getKitPins, setKitPin, getBuoyConfig, updateBuoyConfig, updateAutoHostname } from './routes/unit-rest-api';
+// Aggregator proxy routes
+import {
+  getAggregatorFilters,
+  getAggregatorPreview,
+  toggleAggregatorField,
+  getAlertFields,
+  getAlerts,
+  updateAlerts,
+  toggleAlert,
+  toggleGlobalAlerts,
+  createAlert,
+  updateAlert,
+  deleteAlert,
+  getPresetFields,
+  getPresetPreview,
+  togglePresetField,
+  toggleFullStatusField,
+  toggleSensorField,
+  getEncodingComparison,
+  getChannelEncoding,
+  updateChannelEncoding,
+} from './routes/aggregator-proxy';
 // Message Scheduler proxy routes
 import messageSchedulerRouter from './routes/message-scheduler';
 // Unit Builder routes
@@ -74,6 +96,7 @@ import {
   getCounters,
   resetCounter,
   resetAllCounters,
+  setupTestUnit,
 } from './routes/message-counter';
 // Unit Settings routes
 import {
@@ -223,6 +246,36 @@ export function createServer() {
   app.get('/api/unit-rest-api-config', getUnitRestApiConfig);
   app.get('/api/unit-kit-pins', getKitPins);
   app.post('/api/unit-kit-pins', setKitPin);
+  app.get('/api/unit-buoy-config', getBuoyConfig);
+  app.put('/api/unit-buoy-config', updateBuoyConfig);
+  app.put('/api/unit-auto-hostname', updateAutoHostname);
+
+  // Aggregator proxy endpoints (public)
+  app.get('/api/aggregator/filters', getAggregatorFilters);
+  app.get('/api/aggregator/preview', getAggregatorPreview);
+  app.post('/api/aggregator/filters/toggle', toggleAggregatorField);
+
+  // Aggregator alerts proxy endpoints (public)
+  app.get('/api/aggregator/alerts/fields', getAlertFields);
+  app.get('/api/aggregator/alerts', getAlerts);
+  app.put('/api/aggregator/alerts', updateAlerts);
+  app.post('/api/aggregator/alerts/toggle', toggleAlert);
+  app.post('/api/aggregator/alerts/global-toggle', toggleGlobalAlerts);
+  app.post('/api/aggregator/alerts/custom', createAlert);
+  app.put('/api/aggregator/alerts/custom', updateAlert);
+  app.delete('/api/aggregator/alerts/custom', deleteAlert);
+
+  // Aggregator presets proxy endpoints (public)
+  app.get('/api/aggregator/presets/fields', getPresetFields);
+  app.get('/api/aggregator/presets/preview', getPresetPreview);
+  app.post('/api/aggregator/presets/toggle', togglePresetField);
+  app.post('/api/aggregator/presets/status_full/toggle', toggleFullStatusField);
+  app.post('/api/aggregator/presets/sensor_summary/toggle', toggleSensorField);
+  app.get('/api/aggregator/presets/encoding-comparison', getEncodingComparison);
+
+  // Aggregator channel encoding endpoints (public)
+  app.get('/api/aggregator/channel-encoding', getChannelEncoding);
+  app.put('/api/aggregator/channel-encoding', updateChannelEncoding);
 
   // Message Scheduler proxy endpoints (public)
   app.use('/api', messageSchedulerRouter);
@@ -244,6 +297,7 @@ export function createServer() {
   app.get('/api/message-counter/counts', getCounters);
   app.post('/api/message-counter/reset/:unitId', resetCounter);
   app.post('/api/message-counter/reset-all', resetAllCounters);
+  app.post('/api/message-counter/setup-test-unit', setupTestUnit);
 
   // VPN endpoints
   app.get('/api/vpn/connected', getVpnConnectedUnits);

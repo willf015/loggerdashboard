@@ -875,13 +875,6 @@ export default function AllLogs() {
                     </table>
                   </div>
 
-                  {getFilteredMessages().length === 0 && (
-                    <div className="text-center py-8">
-                      <p className="text-slate-500 dark:text-slate-400">
-                        No messages match the current filters.
-                      </p>
-                    </div>
-                  )}
 
                   {/* Auto-refreshing indicator */}
                   {getFilteredMessages().length > 0 && (
@@ -898,29 +891,6 @@ export default function AllLogs() {
           </div>
         )}
 
-        {/* Empty State */}
-        {!loading && allMessages.length === 0 && !error && (
-          <Card>
-            <CardContent className="pt-12 pb-12">
-              <div className="text-center space-y-4">
-                <Database className="w-16 h-16 mx-auto text-slate-400" />
-                <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100">
-                  No messages found
-                </h3>
-                <p className="text-slate-600 dark:text-slate-400 max-w-md mx-auto">
-                  There are no messages in the database yet. Messages will appear here as units send data.
-                </p>
-                <Button
-                  onClick={handleRefresh}
-                  className="mt-4"
-                >
-                  <RefreshCw className="w-4 h-4 mr-2" />
-                  Refresh
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        )}
 
         {/* Message Detail Modal */}
         {selectedMessage && (

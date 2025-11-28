@@ -1,4 +1,4 @@
-import { RequestHandler } from "express";
+import { RequestHandler } from 'express';
 
 // Helper function to make REST API calls with timeout
 async function fetchFromUnitAPI(url: string, timeout = 5000): Promise<any> {
@@ -178,6 +178,113 @@ export const setKitPin: RequestHandler = async (req, res) => {
     res.status(503).json({
       error: 'Failed to connect to unit API',
       endpoint: `/api/v1/kits/${kitId}/pins`,
+      details: error instanceof Error ? error.message : 'Unknown error',
+    });
+  }
+};
+
+export const getBuoyConfig: RequestHandler = async (req, res) => {
+  const { ip, port } = req.query;
+
+  if (!ip || typeof ip !== 'string') {
+    return res.status(400).json({ error: 'Missing or invalid ip parameter' });
+  }
+
+  const unitPort = port && typeof port === 'string' ? port : '8000';
+
+  try {
+    const url = `http://${ip}:${unitPort}/buoy/config`;
+    const data = await fetchFromUnitAPI(url);
+    res.json(data);
+  } catch (error) {
+    console.error(`Failed to fetch buoy config from ${ip}:${unitPort}:`, error);
+    res.status(503).json({
+      error: 'Failed to connect to unit API',
+      endpoint: '/buoy/config',
+      details: error instanceof Error ? error.message : 'Unknown error',
+    });
+  }
+};
+
+export const updateBuoyConfig: RequestHandler = async (req, res) => {
+  const { ip, port } = req.query;
+
+  if (!ip || typeof ip !== 'string') {
+    return res.status(400).json({ error: 'Missing or invalid ip parameter' });
+  }
+
+  const unitPort = port && typeof port === 'string' ? port : '8000';
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 5000);
+
+  try {
+    const url = `http://${ip}:${unitPort}/buoy/config`;
+    const response = await fetch(url, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(req.body),
+      signal: controller.signal,
+    });
+
+    clearTimeout(timeoutId);
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+    }
+
+    const data = await response.json();
+    res.json(data);
+  } catch (error) {
+    clearTimeout(timeoutId);
+    console.error(`Failed to update buoy config at ${ip}:${unitPort}:`, error);
+    res.status(503).json({
+      error: 'Failed to connect to unit API',
+      endpoint: '/buoy/config',
+      details: error instanceof Error ? error.message : 'Unknown error',
+    });
+  }
+};
+
+export const updateAutoHostname: RequestHandler = async (req, res) => {
+  const { ip, port } = req.query;
+
+  if (!ip || typeof ip !== 'string') {
+    return res.status(400).json({ error: 'Missing or invalid ip parameter' });
+  }
+
+  const unitPort = port && typeof port === 'string' ? port : '8000';
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 5000);
+
+  try {
+    const url = `http://${ip}:${unitPort}/system/auto-hostname`;
+    const response = await fetch(url, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(req.body),
+      signal: controller.signal,
+    });
+
+    clearTimeout(timeoutId);
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+    }
+
+    const data = await response.json();
+    res.json(data);
+  } catch (error) {
+    clearTimeout(timeoutId);
+    console.error(`Failed to update auto-hostname at ${ip}:${unitPort}:`, error);
+    res.status(503).json({
+      error: 'Failed to connect to unit API',
+      endpoint: '/system/auto-hostname',
       details: error instanceof Error ? error.message : 'Unknown error',
     });
   }

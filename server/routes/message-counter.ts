@@ -16,6 +16,68 @@ export const setWebSocketClients = (clients: any[]) => {
   wsClients = clients;
 };
 
+// Setup test unit with IP configuration
+export const setupTestUnit: RequestHandler = async (req, res) => {
+  try {
+    const { unitId = 'test-unit', ipAddress = '192.168.1.1', port = '8000' } = req.body;
+
+    if (!unitId || !ipAddress || !port) {
+      return res.status(400).json({ error: 'Missing unitId, ipAddress, or port' });
+    }
+
+    // Register unit in message counter with current timestamp
+    const now = new Date();
+    unitMessageTimes.set(unitId, {
+      messageTime: now.toISOString(),
+      lastUpdate: Date.now(),
+    });
+
+    console.log(`✅ Test unit "${unitId}" registered with IP ${ipAddress}:${port}`);
+
+    // Broadcast to WebSocket clients
+    broadcastMessageTimeUpdate({
+      unitId,
+      messageTime: now.toISOString(),
+      timestamp: Date.now(),
+    });
+
+    // Also configure the unit settings in the database
+    try {
+      const { query } = await import('../lib/db');
+      await query(
+        `INSERT INTO unit_settings (
+          unit_id, ip_address, port, description, last_updated
+        ) VALUES ($1, $2, $3, $4, NOW())
+        ON CONFLICT (unit_id) DO UPDATE SET
+          ip_address = $2,
+          port = $3,
+          description = $4,
+          last_updated = NOW()`,
+        [unitId, ipAddress, port, `Test unit configured via API`]
+      );
+      console.log(`✅ Unit settings saved for ${unitId}`);
+    } catch (dbError) {
+      console.warn(`⚠️ Could not save unit settings to database:`, dbError);
+      // Don't fail the request - the unit is still registered in the counter
+    }
+
+    res.json({
+      success: true,
+      unit: {
+        unitId,
+        ipAddress,
+        port,
+        registered: true,
+        messageTime: now.toISOString(),
+        totalUnitsActive: unitMessageTimes.size,
+      }
+    });
+  } catch (error) {
+    console.error('❌ Error setting up test unit:', error);
+    res.status(500).json({ error: 'Failed to setup test unit' });
+  }
+};
+
 export const receiveCounterUpdate: RequestHandler = async (req, res) => {
   try {
     const { unitId, messageTime, timestamp } = req.body as MessageTimeUpdate;
