@@ -3,6 +3,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { AlertCircle, RefreshCw, AlertTriangle, Info } from 'lucide-react';
 import { toast } from 'sonner';
+import { ChannelRuleDisplay } from './ChannelRuleDisplay';
 
 interface PresetFieldsData {
   system_data_fields?: {
@@ -568,6 +569,12 @@ export function SensorTab({ unitIPConfig }: SensorTabProps) {
           </Button>
         </div>
       )}
+
+      {/* Channel Rules Display */}
+      <ChannelRuleDisplay
+        channelName="tx_ready:sensor_summary"
+        unitIPConfig={unitIPConfig}
+      />
     </div>
   );
 }

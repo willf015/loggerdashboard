@@ -324,6 +324,28 @@ export const messageSchedulerAPI = {
     return authenticatedPut(`/api/gateway/channels/${encodeURIComponent(channelName)}/rules/reorder?ip=${ip}${portStr}`, ruleOrder);
   },
 
+  // Gateway Buffers
+  getGatewayBuffers: async (ip: string, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedGet(`/api/gateway/buffers?ip=${ip}${portStr}`);
+  },
+
+  getChannelBufferDetail: async (ip: string, channel: string, ruleId: string, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedGet(`/api/gateway/buffers/${encodeURIComponent(channel)}/${encodeURIComponent(ruleId)}?ip=${ip}${portStr}`);
+  },
+
+  getAggregateBufferDetail: async (ip: string, ruleId: string, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    return authenticatedGet(`/api/gateway/buffers/aggregate/${encodeURIComponent(ruleId)}?ip=${ip}${portStr}`);
+  },
+
+  getBuffersSchedule: async (ip: string, hours?: number, port?: number) => {
+    const portStr = port ? `&port=${port}` : '';
+    const hoursStr = hours ? `&hours=${hours}` : '';
+    return authenticatedGet(`/api/gateway/buffers/schedule?ip=${ip}${portStr}${hoursStr}`);
+  },
+
   // Buffer Configuration
   getBufferConfig: async (ip: string, port?: number) => {
     const portStr = port ? `&port=${port}` : '';

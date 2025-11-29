@@ -997,6 +997,128 @@ router.delete('/gateway/channels/:channelName/rules/:ruleId', deleteChannelRule)
 router.patch('/gateway/channels/:channelName/rules/:ruleId/toggle', toggleChannelRule);
 router.put('/gateway/channels/:channelName/rules/reorder', reorderChannelRules);
 
+/**
+ * GET /api/gateway/buffers
+ * List all active gateway buffers
+ */
+const getGatewayBuffers: RequestHandler = async (req, res) => {
+  const { ip, port } = req.query;
+
+  if (!ip || typeof ip !== 'string') {
+    return res.status(400).json({ error: 'Missing or invalid ip parameter' });
+  }
+
+  const unitPort = port && typeof port === 'string' ? port : '8000';
+
+  try {
+    const url = `http://${ip}:${unitPort}/gateway/buffers`;
+    const data = await fetchFromUnitAPI(url);
+    res.json(data);
+  } catch (error) {
+    console.error(`Failed to fetch gateway buffers from ${ip}:${unitPort}:`, error);
+    res.status(503).json({
+      error: 'Failed to connect to unit API',
+      endpoint: '/gateway/buffers',
+      details: error instanceof Error ? error.message : 'Unknown error',
+    });
+  }
+};
+
+/**
+ * GET /api/gateway/buffers/:channel/:ruleId
+ * Get detailed buffer state for a specific channel and rule
+ */
+const getChannelBufferDetail: RequestHandler = async (req, res) => {
+  const { ip, port } = req.query;
+  const { channel, ruleId } = req.params;
+
+  if (!ip || typeof ip !== 'string') {
+    return res.status(400).json({ error: 'Missing or invalid ip parameter' });
+  }
+
+  const unitPort = port && typeof port === 'string' ? port : '8000';
+
+  try {
+    const url = `http://${ip}:${unitPort}/gateway/buffers/${encodeURIComponent(channel)}/${encodeURIComponent(ruleId)}`;
+    const data = await fetchFromUnitAPI(url);
+    res.json(data);
+  } catch (error) {
+    console.error(
+      `Failed to fetch channel buffer detail from ${ip}:${unitPort}:`,
+      error
+    );
+    res.status(503).json({
+      error: 'Failed to connect to unit API',
+      endpoint: `/gateway/buffers/${channel}/${ruleId}`,
+      details: error instanceof Error ? error.message : 'Unknown error',
+    });
+  }
+};
+
+/**
+ * GET /api/gateway/buffers/aggregate/:ruleId
+ * Get details for a multi-channel aggregate buffer
+ */
+const getAggregateBufferDetail: RequestHandler = async (req, res) => {
+  const { ip, port } = req.query;
+  const { ruleId } = req.params;
+
+  if (!ip || typeof ip !== 'string') {
+    return res.status(400).json({ error: 'Missing or invalid ip parameter' });
+  }
+
+  const unitPort = port && typeof port === 'string' ? port : '8000';
+
+  try {
+    const url = `http://${ip}:${unitPort}/gateway/buffers/aggregate/${encodeURIComponent(ruleId)}`;
+    const data = await fetchFromUnitAPI(url);
+    res.json(data);
+  } catch (error) {
+    console.error(
+      `Failed to fetch aggregate buffer detail from ${ip}:${unitPort}:`,
+      error
+    );
+    res.status(503).json({
+      error: 'Failed to connect to unit API',
+      endpoint: `/gateway/buffers/aggregate/${ruleId}`,
+      details: error instanceof Error ? error.message : 'Unknown error',
+    });
+  }
+};
+
+/**
+ * GET /api/gateway/buffers/schedule
+ * Get transmission schedule forecast
+ */
+const getBuffersSchedule: RequestHandler = async (req, res) => {
+  const { ip, port, hours } = req.query;
+
+  if (!ip || typeof ip !== 'string') {
+    return res.status(400).json({ error: 'Missing or invalid ip parameter' });
+  }
+
+  const unitPort = port && typeof port === 'string' ? port : '8000';
+  const hoursParam = hours && typeof hours === 'string' ? `?hours=${hours}` : '';
+
+  try {
+    const url = `http://${ip}:${unitPort}/gateway/buffers/schedule${hoursParam}`;
+    const data = await fetchFromUnitAPI(url);
+    res.json(data);
+  } catch (error) {
+    console.error(`Failed to fetch buffers schedule from ${ip}:${unitPort}:`, error);
+    res.status(503).json({
+      error: 'Failed to connect to unit API',
+      endpoint: '/gateway/buffers/schedule',
+      details: error instanceof Error ? error.message : 'Unknown error',
+    });
+  }
+};
+
+router.get('/gateway/buffers', getGatewayBuffers);
+router.get('/gateway/buffers/schedule', getBuffersSchedule);
+router.get('/gateway/buffers/aggregate/:ruleId', getAggregateBufferDetail);
+router.get('/gateway/buffers/:channel/:ruleId', getChannelBufferDetail);
+
 router.get('/buffer/config', getBufferConfig);
 router.put('/buffer/config', updateBufferConfig);
 router.get('/buffer/status', getBufferStatus);

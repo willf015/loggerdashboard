@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import {
@@ -13,6 +13,8 @@ import { AlertCircle, RefreshCw, Wifi, WifiOff, Settings } from 'lucide-react';
 import { toast } from 'sonner';
 import { messageSchedulerAPI, handleApiResponse } from '@/lib/api';
 import type { UnitIPConfig } from 'system-view';
+import type { TransmissionSchedule } from '@/system-view/types';
+import { ScheduleForecast } from './BufferSections/ScheduleForecast';
 
 interface CommDeviceStatus {
   [key: string]: any;
@@ -38,6 +40,11 @@ export function CommsTab({ unitId, unitIPConfig }: CommsTabProps) {
   const [selectedDevice, setSelectedDevice] = useState<string | null>(null);
   const [editingConfig, setEditingConfig] = useState<CommDeviceConfig | null>(null);
   const [isApplying, setIsApplying] = useState(false);
+
+  // Transmission schedule state
+  const [schedule, setSchedule] = useState<TransmissionSchedule | null>(null);
+  const [scheduleHours, setScheduleHours] = useState(24);
+  const autoRefreshRef = useRef<NodeJS.Timeout | null>(null);
 
   if (!unitIPConfig || !unitIPConfig.ipAddress) {
     return (
@@ -95,11 +102,48 @@ export function CommsTab({ unitId, unitIPConfig }: CommsTabProps) {
     }
   }, [unitIPConfig]);
 
+  const loadSchedule = useCallback(async () => {
+    if (!unitIPConfig?.ipAddress) return;
+
+    try {
+      const { ipAddress, port } = unitIPConfig;
+      const response = await messageSchedulerAPI.getBuffersSchedule(ipAddress, scheduleHours, port);
+      const data = await handleApiResponse<TransmissionSchedule>(response);
+      setSchedule(data);
+    } catch (err) {
+      console.debug('Failed to load transmission schedule:', err);
+    }
+  }, [unitIPConfig, scheduleHours]);
+
+  const handleScheduleHoursChange = useCallback(
+    async (hours: number) => {
+      setScheduleHours(hours);
+      try {
+        const { ipAddress, port } = unitIPConfig;
+        const response = await messageSchedulerAPI.getBuffersSchedule(ipAddress, hours, port);
+        const data = await handleApiResponse<TransmissionSchedule>(response);
+        setSchedule(data);
+      } catch (err) {
+        console.debug('Failed to fetch schedule:', err);
+      }
+    },
+    [unitIPConfig]
+  );
+
   useEffect(() => {
     if (unitIPConfig?.ipAddress) {
       fetchDeviceData();
+      loadSchedule();
     }
-  }, [unitIPConfig?.ipAddress, unitIPConfig?.port, fetchDeviceData]);
+
+    autoRefreshRef.current = setInterval(() => {
+      loadSchedule();
+    }, 5000);
+
+    return () => {
+      if (autoRefreshRef.current) clearInterval(autoRefreshRef.current);
+    };
+  }, [unitIPConfig?.ipAddress, unitIPConfig?.port, fetchDeviceData, loadSchedule]);
 
   const handleOpenConfig = (device: string) => {
     setSelectedDevice(device);
@@ -259,6 +303,14 @@ export function CommsTab({ unitId, unitIPConfig }: CommsTabProps) {
             );
           })}
         </div>
+      )}
+
+      {/* Transmission Schedule */}
+      {schedule && (
+        <ScheduleForecast
+          schedule={schedule}
+          onHoursChange={handleScheduleHoursChange}
+        />
       )}
 
       {/* Refresh Button */}

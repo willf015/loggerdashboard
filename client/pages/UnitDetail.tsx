@@ -1,6 +1,6 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { AlertCircle, Database, RefreshCw, TrendingUp, MapPin, Clock, Satellite, Battery, Navigation, Settings, Activity, ChevronDown, ChevronRight, Cpu, Radio, Zap } from "lucide-react";
+import { AlertCircle, Database, RefreshCw, TrendingUp, MapPin, Clock, Satellite, Battery, Navigation, Settings, Activity, ChevronDown, ChevronRight, Cpu, Radio } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { IntelligentSearch } from "@/components/ui/intelligent-search";
@@ -17,11 +17,10 @@ import { LogEntry as ImportedLogEntry, SearchQuery } from '@/lib/log-search';
 import { authenticatedGet, handleApiResponse } from '@/lib/api';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { SystemViewContent } from '@/components/views/SystemViewContent';
-import { PicoConfigTab } from '@/components/views/PicoConfigTab';
 import { BufferConfigTab } from '@/components/views/BufferConfigTab';
 import { CommsTab } from '@/components/views/CommsTab';
-import { PairingConfigTab } from '@/components/views/PairingConfigTab';
 import { AggregatorTab } from '@/components/views/AggregatorTab';
+import { KitsTab } from '@/components/views/KitsTab';
 import { AppHeader } from '@/components/AppHeader';
 import { AppLayout } from '@/components/AppLayout';
 
@@ -393,6 +392,14 @@ export default function UnitDetail() {
   // Dialog state for viewing full sensor (RxLive) messages
   const [sensorDialogOpen, setSensorDialogOpen] = useState(false);
   const [sensorDialogData, setSensorDialogData] = useState<any | null>(null);
+
+  // Memoize unitIPConfig object to prevent unnecessary re-renders in KitsTab
+  const memoizedUnitIPConfig = useMemo(() => {
+    return unitIPConfig ? {
+      ipAddress: unitIPConfig.ipAddress,
+      port: unitIPConfig.port
+    } : null;
+  }, [unitIPConfig?.ipAddress, unitIPConfig?.port]);
 
   if (!unitId) {
     return (
@@ -948,9 +955,9 @@ export default function UnitDetail() {
                     </span>
                   </TabsTrigger>
                 )}
-                <TabsTrigger key="pico" value="pico" className="flex items-center space-x-2">
+                <TabsTrigger key="kits" value="kits" className="flex items-center space-x-2">
                   <Cpu className="w-4 h-4" />
-                  <span>Pico</span>
+                  <span>Kits</span>
                 </TabsTrigger>
                 <TabsTrigger key="aggregator" value="aggregator" className="flex items-center space-x-2">
                   <TrendingUp className="w-4 h-4" />
@@ -958,11 +965,7 @@ export default function UnitDetail() {
                 </TabsTrigger>
                 <TabsTrigger key="buffer" value="buffer" className="flex items-center space-x-2">
                   <Database className="w-4 h-4" />
-                  <span>Buffer</span>
-                </TabsTrigger>
-                <TabsTrigger key="pairing" value="pairing" className="flex items-center space-x-2">
-                  <Zap className="w-4 h-4" />
-                  <span>Gateway Rules</span>
+                  <span>Gateway</span>
                 </TabsTrigger>
                 <TabsTrigger key="comms" value="comms" className="flex items-center space-x-2">
                   <Radio className="w-4 h-4" />
@@ -1613,15 +1616,15 @@ export default function UnitDetail() {
                 />
               </TabsContent>
 
-              {/* Pico Config Tab */}
-              <TabsContent value="pico" className="space-y-6">
-                <PicoConfigTab
+              {/* Kits Tab */}
+              <TabsContent value="kits" className="space-y-6">
+                <KitsTab
                   unitId={unitId || ''}
-                  unitIPConfig={unitIPConfig}
+                  unitIPConfig={memoizedUnitIPConfig}
                 />
               </TabsContent>
 
-              {/* Buffer Config Tab */}
+              {/* Gateway Config Tab */}
               <TabsContent value="buffer" className="space-y-6">
                 <BufferConfigTab
                   unitId={unitId || ''}
@@ -1640,14 +1643,6 @@ export default function UnitDetail() {
               {/* Aggregator Tab */}
               <TabsContent value="aggregator" className="space-y-6">
                 <AggregatorTab
-                  unitId={unitId || ''}
-                  unitIPConfig={unitIPConfig}
-                />
-              </TabsContent>
-
-              {/* Gateway Rules Tab */}
-              <TabsContent value="pairing" className="space-y-6">
-                <PairingConfigTab
                   unitId={unitId || ''}
                   unitIPConfig={unitIPConfig}
                 />

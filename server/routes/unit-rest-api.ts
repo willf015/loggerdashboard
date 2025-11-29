@@ -220,6 +220,8 @@ export const updateBuoyConfig: RequestHandler = async (req, res) => {
 
   try {
     const url = `http://${ip}:${unitPort}/buoy/config`;
+    console.log(`Updating buoy config at ${url}`, req.body);
+
     const response = await fetch(url, {
       method: 'PUT',
       headers: {
@@ -232,18 +234,24 @@ export const updateBuoyConfig: RequestHandler = async (req, res) => {
     clearTimeout(timeoutId);
 
     if (!response.ok) {
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+      const errorText = await response.text();
+      console.error(`Unit API error response: ${response.status} ${response.statusText}`, errorText);
+      throw new Error(`HTTP ${response.status}: ${response.statusText} - ${errorText}`);
     }
 
     const data = await response.json();
+    console.log('Buoy config update successful:', data);
     res.json(data);
   } catch (error) {
     clearTimeout(timeoutId);
-    console.error(`Failed to update buoy config at ${ip}:${unitPort}:`, error);
+    const errorMsg = error instanceof Error ? error.message : 'Unknown error';
+    console.error(`Failed to update buoy config at ${ip}:${unitPort}:`, errorMsg);
     res.status(503).json({
       error: 'Failed to connect to unit API',
       endpoint: '/buoy/config',
-      details: error instanceof Error ? error.message : 'Unknown error',
+      ip,
+      port: unitPort,
+      details: errorMsg,
     });
   }
 };
@@ -285,6 +293,57 @@ export const updateAutoHostname: RequestHandler = async (req, res) => {
     res.status(503).json({
       error: 'Failed to connect to unit API',
       endpoint: '/system/auto-hostname',
+      details: error instanceof Error ? error.message : 'Unknown error',
+    });
+  }
+};
+
+export const getUnitKitsList: RequestHandler = async (req, res) => {
+  const { ip, port } = req.query;
+
+  if (!ip || typeof ip !== 'string') {
+    return res.status(400).json({ error: 'Missing or invalid ip parameter' });
+  }
+
+  const unitPort = port && typeof port === 'string' ? port : '8000';
+
+  try {
+    const url = `http://${ip}:${unitPort}/kits`;
+    const data = await fetchFromUnitAPI(url);
+    res.json(data);
+  } catch (error) {
+    console.error(`Failed to fetch kits from ${ip}:${unitPort}:`, error);
+    res.status(503).json({
+      error: 'Failed to connect to unit API',
+      endpoint: '/kits',
+      details: error instanceof Error ? error.message : 'Unknown error',
+    });
+  }
+};
+
+export const getHardwareComponents: RequestHandler = async (req, res) => {
+  const { ip, port } = req.query;
+  const { kit_type } = req.params;
+
+  if (!ip || typeof ip !== 'string') {
+    return res.status(400).json({ error: 'Missing or invalid ip parameter' });
+  }
+
+  if (!kit_type || typeof kit_type !== 'string') {
+    return res.status(400).json({ error: 'Missing or invalid kit_type parameter' });
+  }
+
+  const unitPort = port && typeof port === 'string' ? port : '8000';
+
+  try {
+    const url = `http://${ip}:${unitPort}/hardware/kit/${encodeURIComponent(kit_type)}/components`;
+    const data = await fetchFromUnitAPI(url);
+    res.json(data);
+  } catch (error) {
+    console.error(`Failed to fetch hardware components for ${kit_type} from ${ip}:${unitPort}:`, error);
+    res.status(503).json({
+      error: 'Failed to connect to unit API',
+      endpoint: `/hardware/kit/${kit_type}/components`,
       details: error instanceof Error ? error.message : 'Unknown error',
     });
   }

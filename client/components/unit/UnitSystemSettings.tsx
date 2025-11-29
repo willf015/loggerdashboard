@@ -7,7 +7,7 @@ import { Switch } from '@/components/ui/switch';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
-import { Save, MapPin, Network, Settings, AlertTriangle, CheckCircle, Shield, Image, Upload, X } from 'lucide-react';
+import { Save, MapPin, Network, Settings, AlertTriangle, CheckCircle, Shield, Image, Upload, X, Globe } from 'lucide-react';
 import { authenticatedGet, authenticatedFetch } from '@/lib/api';
 import { useExternalSettingsHealth } from '@/hooks/useExternalSettingsHealth';
 
@@ -84,6 +84,17 @@ export interface UnitIcon {
   lastUpdated: string;
 }
 
+export interface UnitBuoyConfig {
+  name: string;
+  unit_id: string;
+  location: {
+    region: string;
+    deployment_site: string;
+    lat: number;
+    lon: number;
+  };
+  auto_hostname_override: boolean;
+}
 
 interface UnitSystemSettingsProps {
   unitId: string;
@@ -164,6 +175,20 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
   const [iconSaveStatus, setIconSaveStatus] = useState<'idle' | 'success' | 'error'>('idle');
 
   // Email alerts removed
+
+  // Buoy config state
+  const [buoyConfig, setBuoyConfig] = useState<UnitBuoyConfig | null>(null);
+  const [buoyId, setBuoyId] = useState('');
+  const [buoyName, setBuoyName] = useState('');
+  const [buoyRegion, setBuoyRegion] = useState('');
+  const [buoyDeploymentSite, setBuoyDeploymentSite] = useState('');
+  const [buoyLat, setBuoyLat] = useState('');
+  const [buoyLon, setBuoyLon] = useState('');
+  const [buoyAutoHostname, setBuoyAutoHostname] = useState(false);
+  const [buoyConfigLoading, setBuoyConfigLoading] = useState(false);
+  const [buoyConfigSaving, setBuoyConfigSaving] = useState(false);
+  const [buoyConfigStatus, setBuoyConfigStatus] = useState<'idle' | 'success' | 'error'>('idle');
+  const [buoyConfigError, setBuoyConfigError] = useState<string | null>(null);
 
   // Master save state
   const [allSaving, setAllSaving] = useState(false);
@@ -374,6 +399,58 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
 
     loadSettings();
   }, [unitId, isConnected]);
+
+  // Load buoy config when IP config is available
+  useEffect(() => {
+    if (!ipAddress || !port) {
+      setBuoyConfig(null);
+      return;
+    }
+
+    const loadBuoyConfig = async () => {
+      setBuoyConfigLoading(true);
+      setBuoyConfigError(null);
+      try {
+        const resp = await authenticatedFetch(
+          `/api/unit-buoy-config?ip=${encodeURIComponent(ipAddress)}&port=${encodeURIComponent(port)}`
+        );
+
+        if (!resp.ok) {
+          setBuoyConfigError('Failed to load buoy configuration');
+          return;
+        }
+
+        const data = await resp.json();
+        const config: UnitBuoyConfig = {
+          name: data.buoy?.name || '',
+          unit_id: data.buoy?.unit_id || '',
+          location: {
+            region: data.buoy?.location?.region || '',
+            deployment_site: data.buoy?.location?.deployment_site || '',
+            lat: data.buoy?.location?.lat || 0,
+            lon: data.buoy?.location?.lon || 0,
+          },
+          auto_hostname_override: data.auto_hostname_override || false,
+        };
+
+        setBuoyConfig(config);
+        setBuoyId(config.unit_id);
+        setBuoyName(config.name);
+        setBuoyRegion(config.location.region);
+        setBuoyDeploymentSite(config.location.deployment_site);
+        setBuoyLat(config.location.lat.toString());
+        setBuoyLon(config.location.lon.toString());
+        setBuoyAutoHostname(config.auto_hostname_override);
+      } catch (error) {
+        console.error('Failed to load buoy config:', error);
+        setBuoyConfigError('Failed to load buoy configuration');
+      } finally {
+        setBuoyConfigLoading(false);
+      }
+    };
+
+    loadBuoyConfig();
+  }, [ipAddress, port, unitId]);
 
   const saveGPSOverride = async () => {
     setSaving(true);
@@ -852,6 +929,97 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
     }
   };
 
+  const saveBuoyConfig = async () => {
+    setBuoyConfigSaving(true);
+    setBuoyConfigStatus('idle');
+    setBuoyConfigError(null);
+
+    try {
+      if (!ipAddress || !port) {
+        throw new Error('IP address and port required');
+      }
+
+      const lat = parseFloat(buoyLat);
+      const lon = parseFloat(buoyLon);
+
+      if (isNaN(lat) || isNaN(lon)) {
+        throw new Error('Invalid latitude or longitude');
+      }
+
+      const payload = {
+        buoy: {
+          name: buoyName,
+          unit_id: buoyId,
+          location: {
+            region: buoyRegion,
+            deployment_site: buoyDeploymentSite,
+            lat: lat,
+            lon: lon,
+          },
+        },
+        auto_hostname_override: buoyAutoHostname,
+      };
+
+      console.log('Saving buoy config with payload:', payload);
+
+      const resp = await authenticatedFetch(
+        `/api/unit-buoy-config?ip=${encodeURIComponent(ipAddress)}&port=${encodeURIComponent(port)}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        }
+      );
+
+      if (!resp.ok) {
+        let errorMessage = `HTTP ${resp.status}`;
+        try {
+          const errorData = await resp.json();
+          console.error('Unit API error response:', errorData);
+          if (errorData.details) {
+            errorMessage = `${errorData.error || 'Error'}: ${errorData.details}`;
+            if (errorData.ip && errorData.port) {
+              errorMessage += ` (tried ${errorData.ip}:${errorData.port})`;
+            }
+          } else if (errorData.detail) {
+            errorMessage = errorData.detail;
+          } else if (errorData.error) {
+            errorMessage = errorData.error;
+          } else if (errorData.message) {
+            errorMessage = errorData.message;
+          }
+        } catch (e) {
+          // Could not parse error response
+        }
+        throw new Error(errorMessage);
+      }
+
+      console.log('Buoy config save successful:', resp);
+      const updatedData = await resp.json();
+      const updatedConfig: UnitBuoyConfig = {
+        name: updatedData.buoy?.name || '',
+        unit_id: updatedData.buoy?.unit_id || '',
+        location: {
+          region: updatedData.buoy?.location?.region || '',
+          deployment_site: updatedData.buoy?.location?.deployment_site || '',
+          lat: updatedData.buoy?.location?.lat || 0,
+          lon: updatedData.buoy?.location?.lon || 0,
+        },
+        auto_hostname_override: updatedData.auto_hostname_override || false,
+      };
+
+      setBuoyConfig(updatedConfig);
+      setBuoyConfigStatus('success');
+      setTimeout(() => setBuoyConfigStatus('idle'), 2000);
+    } catch (error) {
+      console.error('Failed to save buoy config:', error);
+      setBuoyConfigError(error instanceof Error ? error.message : 'Failed to save buoy configuration');
+      setBuoyConfigStatus('error');
+      setTimeout(() => setBuoyConfigStatus('idle'), 3000);
+    } finally {
+      setBuoyConfigSaving(false);
+    }
+  };
+
   const handleSystemConfiguration = () => {
     setSystemConfigError(null);
 
@@ -964,6 +1132,144 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
             <Save className="w-3 h-3 mr-1" /> {allSaving ? 'Saving...' : 'Save All'}
           </Button>
         </div>
+
+        <Separator />
+
+        {/* Buoy Configuration Section */}
+        {buoyConfig || buoyConfigLoading ? (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center space-x-2">
+                <Globe className="h-4 w-4" />
+                <Label className="font-medium">Buoy Configuration</Label>
+                {buoyConfig && <Badge variant="secondary" className="text-xs">Loaded</Badge>}
+              </div>
+            </div>
+
+            {buoyConfigLoading && (
+              <div className="flex items-center space-x-2 p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
+                <div className="animate-spin w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full"></div>
+                <span className="text-xs text-blue-700 dark:text-blue-300">Loading buoy configuration...</span>
+              </div>
+            )}
+
+            {buoyConfigError && !buoyConfigLoading && (
+              <Alert variant="destructive" className="py-2">
+                <AlertTriangle className="h-3 w-3" />
+                <AlertDescription className="text-xs">{buoyConfigError}</AlertDescription>
+              </Alert>
+            )}
+
+            {buoyConfig && !buoyConfigLoading && (
+              <div className="space-y-3 pl-6">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-2">
+                    <Label className="text-xs text-muted-foreground">Buoy ID</Label>
+                    <Input
+                      value={buoyId}
+                      onChange={(e) => setBuoyId(e.target.value)}
+                      placeholder="e.g., custom-buoy-01"
+                      className="text-xs"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label className="text-xs text-muted-foreground">Buoy Name</Label>
+                    <Input
+                      value={buoyName}
+                      onChange={(e) => setBuoyName(e.target.value)}
+                      placeholder="e.g., Test Custom Buoy"
+                      className="text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-2">
+                    <Label className="text-xs text-muted-foreground">Region</Label>
+                    <Input
+                      value={buoyRegion}
+                      onChange={(e) => setBuoyRegion(e.target.value)}
+                      placeholder="e.g., US"
+                      className="text-xs"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label className="text-xs text-muted-foreground">Deployment Site</Label>
+                    <Input
+                      value={buoyDeploymentSite}
+                      onChange={(e) => setBuoyDeploymentSite(e.target.value)}
+                      placeholder="e.g., TEST"
+                      className="text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-2">
+                    <Label className="text-xs text-muted-foreground">Latitude</Label>
+                    <Input
+                      type="number"
+                      value={buoyLat}
+                      onChange={(e) => setBuoyLat(e.target.value)}
+                      placeholder="e.g., 33"
+                      className="text-xs"
+                      step="0.0001"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label className="text-xs text-muted-foreground">Longitude</Label>
+                    <Input
+                      type="number"
+                      value={buoyLon}
+                      onChange={(e) => setBuoyLon(e.target.value)}
+                      placeholder="e.g., -80"
+                      className="text-xs"
+                      step="0.0001"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-800 rounded-lg border">
+                  <div className="space-y-1">
+                    <Label className="text-xs font-medium">Auto Hostname Override</Label>
+                    <p className="text-xs text-muted-foreground">
+                      {buoyAutoHostname ? 'Enabled - ID and unit_id auto-set from hostname' : 'Disabled'}
+                    </p>
+                  </div>
+                  <Switch checked={buoyAutoHostname} onCheckedChange={setBuoyAutoHostname} />
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center space-x-2">
+                    {buoyConfigStatus === 'success' && (
+                      <div className="flex items-center space-x-1 text-green-600 dark:text-green-400">
+                        <CheckCircle className="h-3 w-3" />
+                        <span className="text-xs">Saved</span>
+                      </div>
+                    )}
+                    {buoyConfigStatus === 'error' && (
+                      <div className="flex items-center space-x-1 text-red-600 dark:text-red-400">
+                        <AlertTriangle className="h-3 w-3" />
+                        <span className="text-xs">Error</span>
+                      </div>
+                    )}
+                  </div>
+                  <Button
+                    onClick={saveBuoyConfig}
+                    disabled={buoyConfigSaving || !buoyId || !buoyName || !buoyRegion || !buoyDeploymentSite || !buoyLat || !buoyLon}
+                    size="sm"
+                    className="text-xs"
+                  >
+                    {buoyConfigSaving ? 'Saving...' : 'Save Buoy Config'}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : null}
+
+        {buoyConfig && <Separator />}
+
         {/* System Nickname Section */}
         <div className="space-y-3">
           <div className="flex items-center space-x-2">
@@ -1300,6 +1606,7 @@ export function UnitSystemSettings({ unitId, currentGPS, logs = [], onGPSOverrid
 
         <Separator />
 
+        {/* Buoy Configuration Section */}
         {/* System Configuration Section */}
         <div className="space-y-3">
           <div className="flex items-center justify-between">

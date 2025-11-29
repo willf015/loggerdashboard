@@ -40,7 +40,7 @@ import { getAggregatorSources, getAggregatorNodes, getAggregatorNode, getAggrega
 // Unit kits proxy route
 import { getUnitKits } from './routes/unit-kits';
 // Unit REST API proxy routes
-import { getUnitSettings, getUnitRateLimits, getUnitRestApiConfig, getKitPins, setKitPin, getBuoyConfig, updateBuoyConfig, updateAutoHostname } from './routes/unit-rest-api';
+import { getUnitSettings, getUnitRateLimits, getUnitRestApiConfig, getKitPins, setKitPin, getBuoyConfig, updateBuoyConfig, updateAutoHostname, getUnitKitsList, getHardwareComponents } from './routes/unit-rest-api';
 // Aggregator proxy routes
 import {
   getAggregatorFilters,
@@ -249,6 +249,8 @@ export function createServer() {
   app.get('/api/unit-buoy-config', getBuoyConfig);
   app.put('/api/unit-buoy-config', updateBuoyConfig);
   app.put('/api/unit-auto-hostname', updateAutoHostname);
+  app.get('/api/unit-kits-list', getUnitKitsList);
+  app.get('/api/hardware/kit/:kit_type/components', getHardwareComponents);
 
   // Aggregator proxy endpoints (public)
   app.get('/api/aggregator/filters', getAggregatorFilters);

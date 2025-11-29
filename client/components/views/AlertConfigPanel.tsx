@@ -3,6 +3,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { AlertCircle, RefreshCw, AlertTriangle, Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
+import { ChannelRuleDisplay } from './ChannelRuleDisplay';
 
 interface AlertConfig {
   enabled: boolean;
@@ -28,6 +29,18 @@ interface AlertFieldsData {
   note: string;
 }
 
+interface AlertPreviewResponse {
+  previews: {
+    alert?: {
+      channel: string;
+      data_source: string;
+      fields_included: string[];
+      message: any;
+      data_freshness: string;
+    };
+  };
+}
+
 interface AlertConfigPanelProps {
   unitId: string;
   unitIPConfig: any;
@@ -43,6 +56,26 @@ const CONDITION_LABELS: { [key: string]: string } = {
   radius_drift: 'GPS Radius Drift',
 };
 
+const SIZE_THRESHOLDS = {
+  meshtastic: { limit: 240, label: 'Meshtastic LoRa' },
+  nbiot: { limit: 1024, label: 'NB-IoT' },
+  default: { limit: 512, label: 'Standard' },
+};
+
+function getMessageSize(message: any): number {
+  return JSON.stringify(message).length;
+}
+
+function getSizeStatus(bytes: number): { status: 'ok' | 'warning' | 'critical'; label: string } {
+  if (bytes <= SIZE_THRESHOLDS.meshtastic.limit) {
+    return { status: 'ok', label: '✓ Fits Meshtastic' };
+  }
+  if (bytes <= SIZE_THRESHOLDS.nbiot.limit) {
+    return { status: 'warning', label: '⚠ Exceeds Meshtastic' };
+  }
+  return { status: 'critical', label: '✗ Very large message' };
+}
+
 export function AlertConfigPanel({ unitId, unitIPConfig }: AlertConfigPanelProps) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -52,6 +85,7 @@ export function AlertConfigPanel({ unitId, unitIPConfig }: AlertConfigPanelProps
   const [isAddingAlert, setIsAddingAlert] = useState(false);
   const [newAlertName, setNewAlertName] = useState('');
   const [selectedAlert, setSelectedAlert] = useState<string | null>(null);
+  const [preview, setPreview] = useState<AlertPreviewResponse | null>(null);
   const autoRefreshRef = useRef<NodeJS.Timeout | null>(null);
   const errorShownRef = useRef(false);
 
@@ -115,21 +149,46 @@ export function AlertConfigPanel({ unitId, unitIPConfig }: AlertConfigPanelProps
     }
   }, [unitIPConfig]);
 
+  const loadPreview = useCallback(async () => {
+    try {
+      const params = new URLSearchParams({
+        ip: unitIPConfig.ipAddress,
+        port: String(unitIPConfig.port || 8000),
+      });
+      const response = await fetch(`/api/aggregator/alerts/preview?${params}`);
+      if (!response.ok) throw new Error('Failed to load alert preview');
+      const data = await response.json();
+      setPreview(data);
+      setError(null);
+      errorShownRef.current = false;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to load alert preview';
+      if (!errorShownRef.current) {
+        setError(message);
+        errorShownRef.current = true;
+      }
+    }
+  }, [unitIPConfig]);
+
   useEffect(() => {
     const initialize = async () => {
       setLoading(true);
       await loadAlerts();
       await loadAvailableFields();
+      await loadPreview();
       setLoading(false);
     };
 
     initialize();
 
-    autoRefreshRef.current = setInterval(loadAlerts, 10000);
+    autoRefreshRef.current = setInterval(() => {
+      loadAlerts();
+      loadPreview();
+    }, 10000);
     return () => {
       if (autoRefreshRef.current) clearInterval(autoRefreshRef.current);
     };
-  }, [loadAlerts, loadAvailableFields]);
+  }, [loadAlerts, loadAvailableFields, loadPreview]);
 
   const handleToggleGlobalAlerts = async () => {
     if (!alerts) return;
@@ -715,10 +774,142 @@ export function AlertConfigPanel({ unitId, unitIPConfig }: AlertConfigPanelProps
             </div>
           )}
 
+          {/* Alert Message Preview */}
+          {preview?.previews?.alert && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg">Alert Message Preview</CardTitle>
+                <CardDescription>Real-time preview of the alert message</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {(() => {
+                  const alertMessage = preview.previews.alert;
+                  const messageSize = getMessageSize(alertMessage.message);
+                  const sizeStatus = getSizeStatus(messageSize);
+                  const bgColor = {
+                    ok: 'bg-green-50 dark:bg-green-950 border-green-200 dark:border-green-800',
+                    warning: 'bg-yellow-50 dark:bg-yellow-950 border-yellow-200 dark:border-yellow-800',
+                    critical: 'bg-red-50 dark:bg-red-950 border-red-200 dark:border-red-800',
+                  }[sizeStatus.status];
+
+                  const textColor = {
+                    ok: 'text-green-900 dark:text-green-100',
+                    warning: 'text-yellow-900 dark:text-yellow-100',
+                    critical: 'text-red-900 dark:text-red-100',
+                  }[sizeStatus.status];
+
+                  const labelColor = {
+                    ok: 'text-green-700 dark:text-green-300',
+                    warning: 'text-yellow-700 dark:text-yellow-300',
+                    critical: 'text-red-700 dark:text-red-300',
+                  }[sizeStatus.status];
+
+                  return (
+                    <>
+                      {/* Message Size */}
+                      <div className={`border rounded-lg p-4 ${bgColor}`}>
+                        <div className="flex items-center justify-between mb-3">
+                          <span className={`font-semibold ${textColor}`}>Message Size</span>
+                          <span className={`text-2xl font-bold font-mono ${textColor}`}>
+                            {messageSize} <span className="text-sm">bytes</span>
+                          </span>
+                        </div>
+
+                        <div className="space-y-2 text-sm">
+                          <div className="flex items-center justify-between">
+                            <span className={labelColor}>Meshtastic LoRa:</span>
+                            <span className={`${messageSize <= SIZE_THRESHOLDS.meshtastic.limit ? 'text-green-700 dark:text-green-300 font-semibold' : 'text-slate-600 dark:text-slate-400'}`}>
+                              {messageSize}/{SIZE_THRESHOLDS.meshtastic.limit} bytes
+                            </span>
+                          </div>
+                          <div className="w-full bg-slate-200 dark:bg-slate-700 rounded-full h-2 overflow-hidden">
+                            <div
+                              className={`h-full ${
+                                sizeStatus.status === 'ok'
+                                  ? 'bg-green-500'
+                                  : sizeStatus.status === 'warning'
+                                    ? 'bg-yellow-500'
+                                    : 'bg-red-500'
+                              }`}
+                              style={{
+                                width: `${Math.min((messageSize / SIZE_THRESHOLDS.meshtastic.limit) * 100, 100)}%`,
+                              }}
+                            />
+                          </div>
+                          <p className={`text-xs font-medium ${labelColor}`}>{sizeStatus.label}</p>
+                        </div>
+                      </div>
+
+                      {/* Channel Info */}
+                      <div className="flex items-center justify-between bg-slate-50 dark:bg-slate-700 p-3 rounded text-sm">
+                        <span className="text-slate-600 dark:text-slate-400">Channel:</span>
+                        <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                          {alertMessage.channel}
+                        </span>
+                      </div>
+
+                      {/* Data Source */}
+                      <div className="flex items-center justify-between bg-slate-50 dark:bg-slate-700 p-3 rounded text-sm">
+                        <span className="text-slate-600 dark:text-slate-400">Data Source:</span>
+                        <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                          {alertMessage.data_source}
+                        </span>
+                      </div>
+
+                      {/* Fields Included */}
+                      <div className="bg-slate-50 dark:bg-slate-700 p-3 rounded">
+                        <p className="text-sm text-slate-600 dark:text-slate-400 font-medium mb-2">
+                          Fields Included ({alertMessage.fields_included?.length || 0}):
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {alertMessage.fields_included && alertMessage.fields_included.length > 0 ? (
+                            alertMessage.fields_included.map((field: string) => (
+                              <span
+                                key={field}
+                                className="bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 px-3 py-1 rounded text-xs font-medium"
+                              >
+                                {field}
+                              </span>
+                            ))
+                          ) : (
+                            <span className="text-slate-500 dark:text-slate-400 text-xs italic">
+                              No fields selected
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* JSON Preview */}
+                      <div className="space-y-2">
+                        <p className="text-xs text-slate-600 dark:text-slate-400 font-medium">
+                          Example Alert Message:
+                        </p>
+                        <pre className="bg-slate-900 dark:bg-slate-950 text-slate-50 p-3 rounded text-xs overflow-x-auto font-mono border border-slate-700 dark:border-slate-800 max-h-96">
+                          {JSON.stringify(alertMessage.message, null, 2)}
+                        </pre>
+                      </div>
+
+                      {/* Data Freshness */}
+                      <div className="flex items-center justify-between bg-slate-50 dark:bg-slate-700 p-3 rounded text-xs">
+                        <span className="text-slate-600 dark:text-slate-400">Data Quality:</span>
+                        <span className="text-slate-900 dark:text-slate-100 italic">
+                          {alertMessage.data_freshness}
+                        </span>
+                      </div>
+                    </>
+                  );
+                })()}
+              </CardContent>
+            </Card>
+          )}
+
           {/* Refresh Button */}
-          <div className="flex justify-end">
+          <div className="flex justify-end gap-2">
             <Button
-              onClick={() => loadAlerts()}
+              onClick={() => {
+                loadAlerts();
+                loadPreview();
+              }}
               disabled={saving}
               variant="outline"
               size="sm"
@@ -727,6 +918,12 @@ export function AlertConfigPanel({ unitId, unitIPConfig }: AlertConfigPanelProps
               Refresh
             </Button>
           </div>
+
+          {/* Channel Rules Display */}
+          <ChannelRuleDisplay
+            channelName="tx_ready:alert"
+            unitIPConfig={unitIPConfig}
+          />
         </div>
       )}
     </div>
