@@ -3,6 +3,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { AlertCircle, RefreshCw, AlertTriangle, Info } from 'lucide-react';
 import { toast } from 'sonner';
+import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from '@/components/ui/accordion';
 import { ChannelRuleDisplay } from './ChannelRuleDisplay';
 
 interface PresetFieldsData {
@@ -279,43 +280,47 @@ export function SensorTab({ unitIPConfig }: SensorTabProps) {
 
                   {/* Categories */}
                   {sensorDataFields.categories && Object.entries(sensorDataFields.categories).length > 0 ? (
-                    Object.entries(sensorDataFields.categories).map(([categoryName, fields]) => (
-                      <div key={categoryName}>
-                        <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3">
-                          {categoryName}
-                        </h3>
-                        <div className="space-y-3 border-l-2 border-slate-200 dark:border-slate-700 pl-4">
-                          {Object.entries(fields).map(([fieldKey, fieldDescription]) => {
-                            const fieldsIncluded = Array.isArray(sensorSummaryMessage?.fields_included)
-                              ? sensorSummaryMessage.fields_included
-                              : [];
-                            const isIncluded = fieldsIncluded.includes(fieldKey);
-                            return (
-                              <label
-                                key={fieldKey}
-                                className="flex items-start space-x-2 cursor-pointer hover:opacity-80 group"
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={isIncluded || false}
-                                  onChange={() => handleToggleField(fieldKey, isIncluded || false)}
-                                  disabled={toggling}
-                                  className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 mt-0.5 flex-shrink-0"
-                                />
-                                <div className="flex-1 min-w-0">
-                                  <p className="text-sm text-slate-700 dark:text-slate-300 font-medium">
-                                    {FIELD_LABELS[fieldKey] || fieldKey}
-                                  </p>
-                                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                                    {fieldDescription}
-                                  </p>
-                                </div>
-                              </label>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ))
+                    <Accordion type="single" collapsible className="w-full border-none">
+                      {Object.entries(sensorDataFields.categories).map(([categoryName, fields]) => (
+                        <AccordionItem key={categoryName} value={categoryName} className="border-b border-slate-200 dark:border-slate-700">
+                          <AccordionTrigger className="text-sm font-semibold text-slate-900 dark:text-slate-100 hover:no-underline py-3">
+                            {categoryName}
+                          </AccordionTrigger>
+                          <AccordionContent className="pb-4">
+                            <div className="space-y-3 border-l-2 border-slate-200 dark:border-slate-700 pl-4">
+                              {Object.entries(fields).map(([fieldKey, fieldDescription]) => {
+                                const fieldsIncluded = Array.isArray(sensorSummaryMessage?.fields_included)
+                                  ? sensorSummaryMessage.fields_included
+                                  : [];
+                                const isIncluded = fieldsIncluded.includes(fieldKey);
+                                return (
+                                  <label
+                                    key={fieldKey}
+                                    className="flex items-start space-x-2 cursor-pointer hover:opacity-80 group"
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={isIncluded || false}
+                                      onChange={() => handleToggleField(fieldKey, isIncluded || false)}
+                                      disabled={toggling}
+                                      className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 mt-0.5 flex-shrink-0"
+                                    />
+                                    <div className="flex-1 min-w-0">
+                                      <p className="text-sm text-slate-700 dark:text-slate-300 font-medium">
+                                        {FIELD_LABELS[fieldKey] || fieldKey}
+                                      </p>
+                                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                                        {fieldDescription}
+                                      </p>
+                                    </div>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </AccordionContent>
+                        </AccordionItem>
+                      ))}
+                    </Accordion>
                   ) : (
                     <p className="text-sm text-slate-500 dark:text-slate-400">
                       No fields available
